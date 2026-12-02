@@ -4,13 +4,17 @@ Projet ALIA – 4IF, INSA Lyon.
 
 Première version du jeu Puissance 4, inspirée de la structure du corrigé du morpion.
 
-## Fonctionnalités actuelles (V0.1)
+## Fonctionnalités actuelles (V0.2)
 
 - Plateau de 6 lignes et 7 colonnes, affiché en mode texte.
 - Deux joueurs : `x` et `o` ; `e` représente une case vide.
 - Vérification des colonnes disponibles et gestion de la gravité.
 - Détection des victoires horizontales, verticales et diagonales, ainsi que des matchs nuls.
-- Partie automatique entre deux IA qui choisissent aléatoirement un coup autorisé.
+- Menu interactif au lancement (`go.`) permettant de choisir pour chaque joueur (`x` et `o`) :
+  1. `Humain` (saisie de la colonne au clavier, suivie d'un point `.`, ex: `4.`)
+  2. `IA aleatoire` (coup aléatoire parmi les colonnes autorisées)
+  3. `IA aleatoire avec coup gagnant` (joue un coup gagnant s'il en existe un, sinon joue aléatoirement)
+- Lancement direct possible sans menu via `go(StratX, StratO).` (ex: `go(humain, ia_gagnante).`).
 
 ## Exécution avec SWISH
 

@@ -1,4 +1,4 @@
-% Puissance 4 - V0.1 : deux IA aleatoires.
+% Puissance 4 - V0.2 : menu de selection, joueur humain et IA avec coup gagnant.
 :- use_module(library(random)).
 :- dynamic plateau/1.
 
@@ -55,23 +55,101 @@ gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant.
 gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).
 egalite :- plateau(Plateau), gameover(Plateau,egalite).
 
-% Interface de strategie : Plateau (entree), Colonne (sortie), Joueur (entree).
-ia(Plateau,Colonne,_Joueur) :-
+% Catalogue des strategies disponibles : optionStrategie(Numero, Identifiant, Libelle).
+optionStrategie(1, humain, 'Humain').
+optionStrategie(2, ia_aleatoire, 'IA aleatoire').
+optionStrategie(3, ia_gagnante, 'IA aleatoire avec coup gagnant').
+
+% Lecture securisee d'un terme Prolog (compatible SWI-Prolog et SWISH).
+lireTerme(Terme) :-
+    flush_output,
+    catch(read(Lu), _, (Lu = erreur_syntaxe)),
+    ( Lu == end_of_file ->
+        writeln('Saisie interrompue.'),
+        fail
+    ; Terme = Lu
+    ).
+
+% IA purement aleatoire parmi les colonnes autorisees.
+iaAleatoire(Plateau,Colonne) :-
     findall(Coup,coupAutorise(Plateau,Coup),CoupsPossibles),
     random_member(Colonne,CoupsPossibles).
+
+% Un coup gagnant est une colonne autorisee qui donne immediatement la victoire au joueur.
+coupGagnant(Plateau,Joueur,Colonne) :-
+    coupAutorise(Plateau,Colonne),
+    jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),
+    gagne(NouveauPlateau,Joueur).
+
+% Saisie et validation du coup d'un joueur humain.
+demanderCoupHumain(Plateau,Joueur,Colonne) :-
+    findall(C,coupAutorise(Plateau,C),CoupsPossibles),
+    format('Joueur ~w (humain), choisissez une colonne ~w (ex: 4.) : ',[Joueur,CoupsPossibles]),
+    lireTerme(Entree),
+    ( integer(Entree), memberchk(Entree,CoupsPossibles) ->
+        Colonne = Entree
+    ; writeln('Coup invalide. Veuillez entrer un numero de colonne disponible suivi d''un point.'),
+      demanderCoupHumain(Plateau,Joueur,Colonne)
+    ).
+
+% Interface de strategie : choisirCoup(Strategie, Plateau, Joueur, Colonne).
+choisirCoup(humain,Plateau,Joueur,Colonne) :-
+    demanderCoupHumain(Plateau,Joueur,Colonne).
+choisirCoup(ia_aleatoire,Plateau,_Joueur,Colonne) :-
+    iaAleatoire(Plateau,Colonne).
+choisirCoup(ia_gagnante,Plateau,Joueur,Colonne) :-
+    ( findall(C,coupGagnant(Plateau,Joueur,C),CoupsGagnants),
+      CoupsGagnants \= [] ->
+        random_member(Colonne,CoupsGagnants)
+    ; iaAleatoire(Plateau,Colonne)
+    ).
 
 % Seul le moteur de partie modifie le plateau courant.
 appliquer(AncienPlateau,NouveauPlateau) :-
     retract(plateau(AncienPlateau)), assertz(plateau(NouveauPlateau)).
 
+% Selection de la strategie associee au joueur courant.
+strategieCourante(x,StratX,_StratO,StratX).
+strategieCourante(o,_StratX,StratO,StratO).
+
 % Boucle : verifier la fin avant de demander un nouveau coup.
-jouer(Joueur) :-
+jouer(Joueur,StratX,StratO) :-
     plateau(Plateau), afficher(Plateau),
     ( gameover(Plateau,Resultat) -> format('Fin de partie : ~w~n',[Resultat])
-    ; ia(Plateau,Colonne,Joueur),
+    ; strategieCourante(Joueur,StratX,StratO,Strategie),
+      choisirCoup(Strategie,Plateau,Joueur,Colonne),
       format('Joueur ~w : colonne ~w~n',[Joueur,Colonne]),
       jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),
       appliquer(Plateau,NouveauPlateau),
-      changer(Joueur,Adversaire), jouer(Adversaire)
+      changer(Joueur,Adversaire), jouer(Adversaire,StratX,StratO)
     ).
-go :- init, jouer(x).
+
+% Menu de selection des joueurs.
+afficherOptions :-
+    forall(optionStrategie(Num,_,Libelle),
+           format('  ~w. ~w~n',[Num,Libelle])).
+
+demanderStrategie(Joueur,Strategie) :-
+    format('Choix pour le joueur ~w (1-3, ex: 1.) : ',[Joueur]),
+    lireTerme(Entree),
+    ( integer(Entree), optionStrategie(Entree,Strategie,_) ->
+        true
+    ; writeln('Choix invalide. Veuillez entrer 1, 2 ou 3 suivi d''un point.'),
+      demanderStrategie(Joueur,Strategie)
+    ).
+
+menu :-
+    writeln('=== PUISSANCE 4 ==='),
+    writeln('Types de joueurs disponibles :'),
+    afficherOptions, nl,
+    demanderStrategie(x,StratX),
+    demanderStrategie(o,StratO),
+    go(StratX,StratO).
+
+go(StratX,StratO) :-
+    optionStrategie(_,StratX,LibX),
+    optionStrategie(_,StratO,LibO),
+    format('~nPartie : x (~w) vs o (~w)~n~n',[LibX,LibO]),
+    init, jouer(x,StratX,StratO).
+
+go :- menu.
