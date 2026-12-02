@@ -37,3 +37,7 @@ swipl -s puissance4.pl
 ```
 
 Puis saisir `go.` dans la console Prolog.
+
+## Tests
+
+Avec SWI-Prolog, charger `tests.pl` puis lancer les prédicats de test (ex. `testVictoireHorizontale.`, `testIAGagnanteJoueCoupGagnant.`).

@@ -1,155 +1,152 @@
 % Puissance 4 - V0.2 : menu de selection, joueur humain et IA avec coup gagnant.
-:- use_module(library(random)).
-:- dynamic plateau/1.
+:- use_module(library(random)).                               % Charge random_member/2 pour les choix aleatoires.
+:- dynamic plateau/1.                                         % Autorise la modification dynamique du plateau courant.
 
-% Plateau : six lignes de sept cases, du haut vers le bas.
-% e = vide, x et o = joueurs.
-plateauInitial(Plateau) :- length(Plateau,6), maplist(ligneVide,Plateau).
-ligneVide(Ligne) :- length(Ligne,7), maplist(=(e),Ligne).
-init :- plateauInitial(Plateau), retractall(plateau(_)), assertz(plateau(Plateau)).
+% --- Initialisation du plateau (6 lignes x 7 colonnes, du haut vers le bas) ---
+% e = case vide, x et o = pions des deux joueurs.
+plateauInitial(Plateau) :- length(Plateau,6),                 % Cree une liste de 6 lignes.
+                           maplist(ligneVide,Plateau).        % Remplit chaque ligne avec une ligne vide.
+ligneVide(Ligne) :- length(Ligne,7),                          % Cree une ligne de 7 cases.
+                    maplist(=(e),Ligne).                      % Remplit chaque case avec le symbole e (vide).
+init :- plateauInitial(Plateau),                              % Construit un plateau initial vide.
+        retractall(plateau(_)),                               % Supprime l'ancien plateau eventuel en memoire.
+        assertz(plateau(Plateau)).                            % Enregistre le nouveau plateau courant.
 
-% Affichage du plateau.
-affichePlateau :- plateau(Plateau), afficher(Plateau).
-afficher(Plateau) :- writeln('  1 2 3 4 5 6 7'), maplist(afficherLigne,Plateau), nl.
+% --- Affichage du plateau ---
+affichePlateau :- plateau(Plateau), afficher(Plateau).        % Lit le plateau courant et l'affiche.
+afficher(Plateau) :- writeln('  1 2 3 4 5 6 7'),              % Affiche les numeros des 7 colonnes.
+                     maplist(afficherLigne,Plateau),          % Affiche chaque ligne du plateau une par une.
+                     nl.                                      % Saute une ligne apres l'affichage du plateau.
 afficherLigne(Ligne) :-
-    write('| '), forall(member(Case,Ligne),format('~w ',[Case])), writeln('|').
+    write('| '),                                              % Affiche la bordure gauche de la ligne.
+    forall(member(Case,Ligne),format('~w ',[Case])),          % Affiche chaque case de la ligne suivie d'un espace.
+    writeln('|').                                             % Affiche la bordure droite et passe a la ligne.
 
-% Un coup est une colonne dont la case superieure est vide.
-coupAutorise([LigneDuHaut|_],Colonne) :- nth1(Colonne,LigneDuHaut,e).
-changer(x,o).
-changer(o,x).
+% --- Regles de base des coups ---
+coupAutorise([LigneDuHaut|_],Colonne) :-                      % Un coup est autorise si la colonne existe
+    nth1(Colonne,LigneDuHaut,e).                              % et si sa case superieure est encore vide (e).
+changer(x,o).                                                 % Alterne du joueur x vers le joueur o.
+changer(o,x).                                                 % Alterne du joueur o vers le joueur x.
 
 % Remplacement fonctionnel : ne modifie pas la base de connaissances.
-% remplacer(Position, Liste, Valeur, NouvelleListe)
-remplacer(1,[_|Reste],Valeur,[Valeur|Reste]).
+remplacer(1,[_|Reste],Valeur,[Valeur|Reste]).                 % Cas de base : remplace le 1er element par Valeur.
 remplacer(Position,[Tete|Reste],Valeur,[Tete|NouveauReste]) :-
-    Position > 1, PositionSuivante is Position-1,
-    remplacer(PositionSuivante,Reste,Valeur,NouveauReste).
+    Position > 1,                                             % Continue tant que la position cible > 1.
+    PositionSuivante is Position-1,                           % Decremente l'indice de position restant.
+    remplacer(PositionSuivante,Reste,Valeur,NouveauReste).    % Remplace recursivement dans le reste de la liste.
 
-% Chercher la case vide la plus basse dans la colonne.
+% Joue un pion dans la case vide la plus basse de la colonne choisie.
 jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur) :-
-    memberchk(Joueur,[x,o]), coupAutorise(Plateau,Colonne),
-    findall(Num,(nth1(Num,Plateau,LigneTestee),nth1(Colonne,LigneTestee,e)),LignesLibres),
-    last(LignesLibres,NumLigne), nth1(NumLigne,Plateau,Ligne),
-    remplacer(Colonne,Ligne,Joueur,NouvelleLigne),
-    remplacer(NumLigne,Plateau,NouvelleLigne,NouveauPlateau).
+    memberchk(Joueur,[x,o]),                                  % Verifie que Joueur est bien x ou o.
+    coupAutorise(Plateau,Colonne),                            % Verifie que la colonne choisie est jouable.
+    findall(Num,(nth1(Num,Plateau,LigneTestee),                % Parcourt les lignes (1 a 6)
+                 nth1(Colonne,LigneTestee,e)),LignesLibres),  % et collecte les indices libres dans Colonne.
+    last(LignesLibres,NumLigne),                              % Prend la derniere ligne libre (la plus basse).
+    nth1(NumLigne,Plateau,Ligne),                             % Recupere cette ligne sur le plateau.
+    remplacer(Colonne,Ligne,Joueur,NouvelleLigne),            % Place le pion du joueur dans cette ligne.
+    remplacer(NumLigne,Plateau,NouvelleLigne,NouveauPlateau). % Met a jour la ligne dans le nouveau plateau.
 
-% Quatre directions : horizontale, verticale, deux diagonales.
-direction(0,1).
-direction(1,0).
-direction(1,1).
-direction(1,-1).
+% --- Detection de victoire et de fin de partie ---
+direction(0,1).                                               % Direction horizontale (vers la droite).
+direction(1,0).                                               % Direction verticale (vers le bas).
+direction(1,1).                                               % Diagonale descendante vers la droite.
+direction(1,-1).                                              % Diagonale descendante vers la gauche.
+
 case(Plateau,NumLigne,Colonne,Contenu) :-
-    between(1,6,NumLigne), between(1,7,Colonne),
-    nth1(NumLigne,Plateau,Ligne), nth1(Colonne,Ligne,Contenu).
+    between(1,6,NumLigne),                                    % Verifie que NumLigne est entre 1 et 6.
+    between(1,7,Colonne),                                     % Verifie que Colonne est entre 1 et 7.
+    nth1(NumLigne,Plateau,Ligne),                             % Recupere la ligne NumLigne du plateau.
+    nth1(Colonne,Ligne,Contenu).                              % Recupere la case Colonne de cette ligne.
+
 gagne(Plateau,Joueur) :-
-    member(Joueur,[x,o]), case(Plateau,NumLigne,Colonne,Joueur),
-    direction(DeltaLigne,DeltaColonne),
-    forall(between(1,3,Pas),
-           ( LigneSuivante is NumLigne+Pas*DeltaLigne,
-             ColonneSuivante is Colonne+Pas*DeltaColonne,
-             case(Plateau,LigneSuivante,ColonneSuivante,Joueur) )), !.
+    member(Joueur,[x,o]),                                     % Teste pour un joueur valide (x ou o).
+    case(Plateau,NumLigne,Colonne,Joueur),                    % Trouve une case contenant le pion du joueur.
+    direction(DeltaLigne,DeltaColonne),                       % Essaie une des quatre directions.
+    forall(between(1,3,Pas),                                  % Verifie les 3 cases suivantes dans cette direction :
+           ( LigneSuivante is NumLigne+Pas*DeltaLigne,        % calcule l'indice de la ligne suivante,
+             ColonneSuivante is Colonne+Pas*DeltaColonne,     % calcule l'indice de la colonne suivante,
+             case(Plateau,LigneSuivante,ColonneSuivante,Joueur) )), % verifie que cette case contient aussi Joueur.
+    !.                                                        % Coupe des qu'un alignement de 4 est trouve.
 
-% Priorite a la victoire, y compris au dernier coup.
-gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant.
-gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).
-egalite :- plateau(Plateau), gameover(Plateau,egalite).
+% Priorite a la victoire sur l'egalite, y compris au dernier coup.
+gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant. % Si un joueur gagne, renvoie ce joueur.
+gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).      % Sinon, si aucune colonne n'est libre, egalite.
+egalite :- plateau(Plateau), gameover(Plateau,egalite).       % Verifie si le plateau courant est a egalite.
 
-% Catalogue des strategies disponibles : optionStrategie(Numero, Identifiant, Libelle).
-optionStrategie(1, humain, 'Humain').
-optionStrategie(2, ia_aleatoire, 'IA aleatoire').
-optionStrategie(3, ia_gagnante, 'IA aleatoire avec coup gagnant').
-
-% Lecture securisee d'un terme Prolog (compatible SWI-Prolog et SWISH).
-lireTerme(Terme) :-
-    flush_output,
-    catch(read(Lu), _, (Lu = erreur_syntaxe)),
-    ( Lu == end_of_file ->
-        writeln('Saisie interrompue.'),
-        fail
-    ; Terme = Lu
-    ).
-
-% IA purement aleatoire parmi les colonnes autorisees.
-iaAleatoire(Plateau,Colonne) :-
-    findall(Coup,coupAutorise(Plateau,Coup),CoupsPossibles),
-    random_member(Colonne,CoupsPossibles).
-
-% Un coup gagnant est une colonne autorisee qui donne immediatement la victoire au joueur.
+% --- Strategies des joueurs (humain et IA) ---
+% Un coup gagnant est une colonne jouable qui donne la victoire immediatement.
 coupGagnant(Plateau,Joueur,Colonne) :-
-    coupAutorise(Plateau,Colonne),
-    jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),
-    gagne(NouveauPlateau,Joueur).
+    coupAutorise(Plateau,Colonne),                            % Genere une colonne encore disponible.
+    jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),         % Simule le coup sur une copie du plateau.
+    gagne(NouveauPlateau,Joueur).                             % Reussit si ce coup donne un alignement gagnant.
 
-% Saisie et validation du coup d'un joueur humain.
-demanderCoupHumain(Plateau,Joueur,Colonne) :-
-    findall(C,coupAutorise(Plateau,C),CoupsPossibles),
-    format('Joueur ~w (humain), choisissez une colonne ~w (ex: 4.) : ',[Joueur,CoupsPossibles]),
-    lireTerme(Entree),
-    ( integer(Entree), memberchk(Entree,CoupsPossibles) ->
-        Colonne = Entree
-    ; writeln('Coup invalide. Veuillez entrer un numero de colonne disponible suivi d''un point.'),
-      demanderCoupHumain(Plateau,Joueur,Colonne)
-    ).
-
-% Interface de strategie : choisirCoup(Strategie, Plateau, Joueur, Colonne).
+% Humain : saisie simple avec write et read jusqu'a obtenir une colonne valide.
 choisirCoup(humain,Plateau,Joueur,Colonne) :-
-    demanderCoupHumain(Plateau,Joueur,Colonne).
+    write('Joueur '), write(Joueur),                          % Affiche quel joueur doit jouer.
+    write(' - colonne (1-7, suivi d''un point, ex: 4.) : '),  % Demande le numero de colonne a l'utilisateur.
+    read(Choix),                                              % Lit le terme saisi au clavier.
+    ( Choix == end_of_file -> fail                            % Arrete proprement si l'entree est fermee.
+    ; integer(Choix), coupAutorise(Plateau,Choix) ->          % Verifie que c'est un entier et une colonne libre.
+        Colonne = Choix                                       % Retient la colonne choisie.
+    ; writeln('Coup invalide.'),                              % Signale une saisie incorrecte ou colonne pleine
+      choisirCoup(humain,Plateau,Joueur,Colonne)              % et redemande une colonne valide.
+    ).
+
+% IA aleatoire : tire un coup au hasard parmi les colonnes disponibles.
 choisirCoup(ia_aleatoire,Plateau,_Joueur,Colonne) :-
-    iaAleatoire(Plateau,Colonne).
+    findall(Coup,coupAutorise(Plateau,Coup),CoupsPossibles),  % Liste toutes les colonnes jouables.
+    random_member(Colonne,CoupsPossibles).                    % Choisit une colonne aleatoirement dans la liste.
+
+% IA gagnante : joue un coup gagnant s'il en existe un, sinon joue au hasard.
 choisirCoup(ia_gagnante,Plateau,Joueur,Colonne) :-
-    ( findall(C,coupGagnant(Plateau,Joueur,C),CoupsGagnants),
-      CoupsGagnants \= [] ->
-        random_member(Colonne,CoupsGagnants)
-    ; iaAleatoire(Plateau,Colonne)
-    ).
+    coupGagnant(Plateau,Joueur,Colonne), !.                   % Joue le premier coup gagnant trouve s'il existe.
+choisirCoup(ia_gagnante,Plateau,Joueur,Colonne) :-
+    choisirCoup(ia_aleatoire,Plateau,Joueur,Colonne).         % Sinon, delegue a l'IA aleatoire.
 
-% Seul le moteur de partie modifie le plateau courant.
+% --- Moteur de partie ---
 appliquer(AncienPlateau,NouveauPlateau) :-
-    retract(plateau(AncienPlateau)), assertz(plateau(NouveauPlateau)).
+    retract(plateau(AncienPlateau)),                          % Retire l'ancien plateau de la base dynamique.
+    assertz(plateau(NouveauPlateau)).                         % Enregistre le nouveau plateau courant.
 
-% Selection de la strategie associee au joueur courant.
-strategieCourante(x,StratX,_StratO,StratX).
-strategieCourante(o,_StratX,StratO,StratO).
-
-% Boucle : verifier la fin avant de demander un nouveau coup.
-jouer(Joueur,StratX,StratO) :-
-    plateau(Plateau), afficher(Plateau),
-    ( gameover(Plateau,Resultat) -> format('Fin de partie : ~w~n',[Resultat])
-    ; strategieCourante(Joueur,StratX,StratO,Strategie),
-      choisirCoup(Strategie,Plateau,Joueur,Colonne),
-      format('Joueur ~w : colonne ~w~n',[Joueur,Colonne]),
-      jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),
-      appliquer(Plateau,NouveauPlateau),
-      changer(Joueur,Adversaire), jouer(Adversaire,StratX,StratO)
+% Boucle de jeu : verifie la fin de partie puis alterne joueurs et strategies.
+jouer(Joueur,StratCourante,StratSuivante) :-
+    plateau(Plateau), afficher(Plateau),                      % Recupere et affiche le plateau courant.
+    ( gameover(Plateau,Resultat) ->                           % Teste si la partie est terminee.
+        format('Fin de partie : ~w~n',[Resultat])             % Affiche le gagnant (x/o) ou egalite.
+    ; choisirCoup(StratCourante,Plateau,Joueur,Colonne),      % Obtient le coup selon la strategie du joueur.
+      format('Joueur ~w : colonne ~w~n',[Joueur,Colonne]),     % Affiche la colonne jouee.
+      jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),       % Calcule le plateau resultant du coup.
+      appliquer(Plateau,NouveauPlateau),                      % Sauvegarde ce nouveau plateau en memoire.
+      changer(Joueur,Adversaire),                             % Passe a l'autre joueur (x <-> o).
+      jouer(Adversaire,StratSuivante,StratCourante)           % Continue en inversant l'ordre des strategies.
     ).
 
-% Menu de selection des joueurs.
-afficherOptions :-
-    forall(optionStrategie(Num,_,Libelle),
-           format('  ~w. ~w~n',[Num,Libelle])).
+% --- Menu et lancement ---
+choixJoueur(1,humain).                                        % Option 1 du menu : joueur humain.
+choixJoueur(2,ia_aleatoire).                                  % Option 2 du menu : IA aleatoire.
+choixJoueur(3,ia_gagnante).                                   % Option 3 du menu : IA aleatoire avec coup gagnant.
 
-demanderStrategie(Joueur,Strategie) :-
-    format('Choix pour le joueur ~w (1-3, ex: 1.) : ',[Joueur]),
-    lireTerme(Entree),
-    ( integer(Entree), optionStrategie(Entree,Strategie,_) ->
-        true
-    ; writeln('Choix invalide. Veuillez entrer 1, 2 ou 3 suivi d''un point.'),
-      demanderStrategie(Joueur,Strategie)
+demanderJoueur(Joueur,Strategie) :-
+    write('Joueur '), write(Joueur),                          % Indique le joueur a configurer (x ou o).
+    write(' (1=Humain, 2=IA aleatoire, 3=IA gagnante, ex: 1.) : '), % Affiche les choix disponibles.
+    read(Choix),                                              % Lit le numero saisi par l'utilisateur.
+    ( Choix == end_of_file -> fail                            % Arrete proprement si l'entree est fermee.
+    ; integer(Choix), choixJoueur(Choix,Strategie) -> true    % Valide que le numero correspond a une strategie.
+    ; writeln('Choix invalide.'),                             % Signale une saisie incorrecte
+      demanderJoueur(Joueur,Strategie)                        % et redemande le choix.
     ).
 
-menu :-
-    writeln('=== PUISSANCE 4 ==='),
-    writeln('Types de joueurs disponibles :'),
-    afficherOptions, nl,
-    demanderStrategie(x,StratX),
-    demanderStrategie(o,StratO),
-    go(StratX,StratO).
+go :-
+    writeln('=== PUISSANCE 4 ==='),                           % Affiche le titre du menu.
+    writeln('1. Humain'),                                     % Affiche l'option 1.
+    writeln('2. IA aleatoire'),                               % Affiche l'option 2.
+    writeln('3. IA aleatoire avec coup gagnant'),             % Affiche l'option 3.
+    nl,                                                       % Saute une ligne pour la lisibilite.
+    demanderJoueur(x,StratX),                                 % Demande le type du joueur x (qui commence).
+    demanderJoueur(o,StratO),                                 % Demande le type du joueur o.
+    go(StratX,StratO).                                        % Demarre la partie avec ces deux choix.
 
 go(StratX,StratO) :-
-    optionStrategie(_,StratX,LibX),
-    optionStrategie(_,StratO,LibO),
-    format('~nPartie : x (~w) vs o (~w)~n~n',[LibX,LibO]),
-    init, jouer(x,StratX,StratO).
-
-go :- menu.
+    choixJoueur(_,StratX), choixJoueur(_,StratO), !,          % Verifie que les deux strategies sont reconnues.
+    init,                                                     % Initialise un plateau vide.
+    jouer(x,StratX,StratO).                                   % Lance la partie en commencant par le joueur x.
