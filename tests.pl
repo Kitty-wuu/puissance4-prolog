@@ -1,0 +1,162 @@
+% Tests du coeur du jeu, a lancer a la main un par un.
+% ?- [tests].
+% ?- testVictoireHorizontale.     -> true si le test passe, false sinon.
+:- consult(puissance4).
+
+% Construit un plateau en jouant une suite de coups Colonne-Joueur
+% a partir du plateau vide.
+plateauApres(Coups,Plateau) :-
+    plateauInitial(Vide),
+    jouerSuite(Coups,Vide,Plateau).
+jouerSuite([],Plateau,Plateau).
+jouerSuite([Colonne-Joueur|Reste],Avant,Apres) :-
+    once(jouerCoup(Avant,Colonne,Milieu,Joueur)),
+    jouerSuite(Reste,Milieu,Apres).
+
+% Plateau plein sans aucun alignement de quatre.
+plateauPleinSansGagnant([
+    [x,x,o,o,x,x,o],
+    [o,o,x,x,o,o,x],
+    [x,x,o,o,x,x,o],
+    [o,o,x,x,o,o,x],
+    [x,x,o,o,x,x,o],
+    [o,o,x,x,o,o,x]
+]).
+
+% --- Plateau ---------------------------------------------------
+
+testPlateauInitialDimensions :-
+    plateauInitial(Plateau),
+    length(Plateau,6),
+    forall(member(Ligne,Plateau), length(Ligne,7)).
+
+testPlateauInitialVide :-
+    plateauInitial(Plateau),
+    forall(member(Ligne,Plateau), forall(member(Case,Ligne), Case == e)).
+
+testInitPoseLePlateau :-
+    init, plateau(Plateau), plateauInitial(Vide),
+    Plateau == Vide.
+
+% --- Remplacer -------------------------------------------------
+
+testRemplacerDebut :-
+    remplacer(1,[a,b,c],z,L), L == [z,b,c].
+
+testRemplacerMilieu :-
+    remplacer(2,[a,b,c],z,L), L == [a,z,c].
+
+testRemplacerFin :-
+    remplacer(3,[a,b,c],z,L), L == [a,b,z].
+
+testRemplacerHorsListe :-
+    \+ remplacer(4,[a,b,c],z,_).
+
+% --- Coups -----------------------------------------------------
+
+testToutesColonnesAutoriseesAuDebut :-
+    plateauInitial(Plateau),
+    findall(C,coupAutorise(Plateau,C),Coups),
+    Coups == [1,2,3,4,5,6,7].
+
+testColonnePleineInterdite :-
+    plateauApres([1-x,1-o,1-x,1-o,1-x,1-o],Plateau),
+    \+ coupAutorise(Plateau,1).
+
+testColonneHorsPlateauInterdite :-
+    plateauInitial(Plateau),
+    \+ coupAutorise(Plateau,8).
+
+testPionTombeEnBas :-
+    plateauApres([3-x],Plateau),
+    nth1(6,Plateau,LigneDuBas),
+    LigneDuBas == [e,e,x,e,e,e,e].
+
+testPionsSEmpilent :-
+    plateauApres([3-x,3-o],Plateau),
+    nth1(6,Plateau,L6), nth1(3,L6,Bas),
+    nth1(5,Plateau,L5), nth1(3,L5,Dessus),
+    Bas == x, Dessus == o.
+
+testJouerNeModifieQuUneCase :-
+    plateauApres([5-o],Plateau),
+    findall(L-C,(case(Plateau,L,C,V),V \== e),Occupees),
+    Occupees == [6-5].
+
+testJouerColonnePleineEchoue :-
+    plateauApres([2-x,2-o,2-x,2-o,2-x,2-o],Plateau),
+    \+ jouerCoup(Plateau,2,_,x).
+
+testJoueurInvalideRefuse :-
+    plateauInitial(Plateau),
+    \+ jouerCoup(Plateau,1,_,e).
+
+testChangerJoueur :-
+    changer(x,o), changer(o,x).
+
+% --- Victoire --------------------------------------------------
+
+testPasDeGagnantAuDebut :-
+    plateauInitial(Plateau),
+    \+ gagne(Plateau,_).
+
+testVictoireHorizontale :-
+    plateauApres([1-x,2-x,3-x,4-x],Plateau),
+    gagne(Plateau,x).
+
+testVictoireVerticale :-
+    plateauApres([7-o,7-o,7-o,7-o],Plateau),
+    gagne(Plateau,o).
+
+% Diagonale montante vers la droite : (6,1) (5,2) (4,3) (3,4).
+testVictoireDiagonaleMontante :-
+    plateauApres([1-x,
+                  2-o,2-x,
+                  3-o,3-o,3-x,
+                  4-o,4-o,4-o,4-x],Plateau),
+    gagne(Plateau,x).
+
+% Diagonale descendante vers la droite : (3,1) (4,2) (5,3) (6,4).
+testVictoireDiagonaleDescendante :-
+    plateauApres([4-o,
+                  3-x,3-o,
+                  2-x,2-x,2-o,
+                  1-x,1-x,1-x,1-o],Plateau),
+    gagne(Plateau,o).
+
+testTroisAlignesNeSuffisentPas :-
+    plateauApres([1-x,2-x,3-x],Plateau),
+    \+ gagne(Plateau,x).
+
+testAlignementCoupeNeGagnePas :-
+    plateauApres([1-x,2-x,3-o,4-x,5-x],Plateau),
+    \+ gagne(Plateau,x).
+
+testSeulLeBonJoueurGagne :-
+    plateauApres([1-x,2-x,3-x,4-x],Plateau),
+    \+ gagne(Plateau,o).
+
+% --- Fin de partie ---------------------------------------------
+
+testPartieEnCours :-
+    plateauApres([1-x,2-o],Plateau),
+    \+ gameover(Plateau,_).
+
+testFinParVictoire :-
+    plateauApres([1-o,1-o,1-o,1-o],Plateau),
+    gameover(Plateau,Resultat),
+    Resultat == o.
+
+testPlateauPleinSansGagnant :-
+    plateauPleinSansGagnant(Plateau),
+    \+ gagne(Plateau,_),
+    gameover(Plateau,Resultat),
+    Resultat == egalite.
+
+testVictoirePrioritaireSurEgalite :-
+    plateauPleinSansGagnant(Plein),
+    % On force un alignement de x sur la ligne du bas.
+    Plein = [L1,L2,L3,L4,L5,_],
+    Plateau = [L1,L2,L3,L4,L5,[x,x,x,x,o,o,x]],
+    gameover(Plateau,Resultat),
+    Resultat == x.

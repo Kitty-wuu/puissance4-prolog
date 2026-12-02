@@ -55,7 +55,16 @@ gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant.
 gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).
 egalite :- plateau(Plateau), gameover(Plateau,egalite).
 
+% Un coup gagnant est une colonne qui donne la victoire immediatement.
+coupGagnant(Plateau,Joueur,Colonne) :-
+    coupAutorise(Plateau,Colonne),
+    jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),
+    gagne(NouveauPlateau,Joueur).
+
 % Interface de strategie : Plateau (entree), Colonne (sortie), Joueur (entree).
+% Jouer un coup gagnant s'il existe, sinon jouer au hasard.
+ia(Plateau,Colonne,Joueur) :-
+    coupGagnant(Plateau,Joueur,Colonne), !.
 ia(Plateau,Colonne,_Joueur) :-
     findall(Coup,coupAutorise(Plateau,Coup),CoupsPossibles),
     random_member(Colonne,CoupsPossibles).
