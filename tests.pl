@@ -1,6 +1,3 @@
-% Tests du coeur du jeu, a lancer a la main un par un.
-% ?- [tests].
-% ?- testVictoireHorizontale.     -> true si le test passe, false sinon.
 :- consult(puissance4).
 
 % Construit un plateau en jouant une suite de coups Colonne-Joueur
@@ -182,3 +179,94 @@ testIAAleatoireJoueAutorise :-
     plateauInitial(Plateau),
     choisirCoup(ia_aleatoire,Plateau,x,Colonne),
     coupAutorise(Plateau,Colonne).
+
+% --- Heuristique -----------------------------------------------
+
+% Nombre d'alignements de 4 cases (dans le plateau) qui passent par la case.
+nombreAlignements(NumLigne,Colonne,Nombre) :-
+    findall(Debut,
+            ( direction(DL,DC), between(0,3,Decalage),
+              L0 is NumLigne-Decalage*DL, C0 is Colonne-Decalage*DC,
+              L3 is L0+3*DL, C3 is C0+3*DC,
+              between(1,6,L0), between(1,7,C0),
+              between(1,6,L3), between(1,7,C3),
+              Debut = L0-C0-DL-DC ),
+            Alignements),
+    length(Alignements,Nombre).
+
+testMatricePoidsDimensions :-
+    matricePoids(Matrice),
+    length(Matrice,6),
+    forall(member(Ligne,Matrice), length(Ligne,7)).
+
+testPoidsEgalNombreAlignements :-
+    forall(( between(1,6,L), between(1,7,C) ),
+           ( poids(L,C,Poids), nombreAlignements(L,C,Poids) )).
+
+testHeuristiquePlateauVide :-
+    plateauInitial(Plateau),
+    heuristique(Plateau,x,Valeur),
+    Valeur =:= 0.
+
+% x au centre du bas (poids 7), o dans le coin du bas (poids 3).
+testHeuristiqueCentreAvantage :-
+    plateauApres([4-x,1-o],Plateau),
+    heuristique(Plateau,x,Valeur),
+    Valeur =:= 4.
+
+testHeuristiqueAntisymetrique :-
+    plateauApres([4-x,1-o,4-x,3-o,5-x],Plateau),
+    heuristique(Plateau,x,ValeurX),
+    heuristique(Plateau,o,ValeurO),
+    ValeurX =:= -ValeurO.
+
+% --- Evaluation ------------------------------------------------
+
+testScoreVictoireDepasseHeuristique :-
+    matricePoids(Matrice),
+    flatten(Matrice,Poids),
+    sum_list(Poids,Total),
+    scoreVictoire(Victoire),
+    Victoire > Total.
+
+testEvaluationVictoire :-
+    plateauApres([1-x,2-x,3-x,4-x],Plateau),
+    evaluation(Plateau,x,Valeur),
+    scoreVictoire(Victoire),
+    Valeur =:= Victoire.
+
+testEvaluationDefaite :-
+    plateauApres([1-x,2-x,3-x,4-x],Plateau),
+    evaluation(Plateau,o,Valeur),
+    scoreVictoire(Victoire),
+    Valeur =:= -Victoire.
+
+% Victoire de x sur les bords (colonne 1) alors que o tient le centre :
+% la victoire l'emporte quand meme sur l'heuristique.
+testEvaluationVictoirePrimeSurPosition :-
+    plateauApres([1-x,4-o,1-x,4-o,1-x,3-o,1-x],Plateau),
+    heuristique(Plateau,x,Heuristique), Heuristique < 0,
+    evaluation(Plateau,x,Valeur),
+    scoreVictoire(Victoire),
+    Valeur =:= Victoire.
+
+testEvaluationEgaliteVautZero :-
+    plateauPleinSansGagnant(Plateau),
+    evaluation(Plateau,x,ValeurX),
+    evaluation(Plateau,o,ValeurO),
+    ValeurX =:= 0, ValeurO =:= 0.
+
+% Plateau plein mais gagne par x : la victoire prime sur l'egalite.
+testEvaluationVictoireSurPlateauPlein :-
+    plateauPleinSansGagnant(Plein),
+    Plein = [L1,L2,L3,L4,L5,_],
+    Plateau = [L1,L2,L3,L4,L5,[x,x,x,x,o,o,x]],
+    evaluation(Plateau,x,Valeur),
+    scoreVictoire(Victoire),
+    Valeur =:= Victoire.
+
+testEvaluationSansGagnantEgaleHeuristique :-
+    plateauApres([4-x,1-o],Plateau),
+    evaluation(Plateau,x,Valeur),
+    heuristique(Plateau,x,Heuristique),
+    Valeur =:= Heuristique.

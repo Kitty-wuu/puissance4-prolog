@@ -73,6 +73,48 @@ gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant. % S
 gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).      % Sinon, si aucune colonne n'est libre, egalite.
 egalite :- plateau(Plateau), gameover(Plateau,egalite).       % Verifie si le plateau courant est a egalite.
 
+% --- Heuristique : matrice de poids des cases ---
+% Le poids d'une case est le nombre d'alignements de 4 qui la traversent :
+% une case centrale participe a plus d'alignements qu'une case du bord.
+matricePoids([[3,4, 5, 7, 5,4,3],                             % Ligne 1 (haut du plateau).
+              [4,6, 8,10, 8,6,4],                             % Ligne 2.
+              [5,8,11,13,11,8,5],                             % Ligne 3.
+              [5,8,11,13,11,8,5],                             % Ligne 4.
+              [4,6, 8,10, 8,6,4],                             % Ligne 5.
+              [3,4, 5, 7, 5,4,3]]).                           % Ligne 6 (bas du plateau).
+
+poids(NumLigne,Colonne,Poids) :-
+    matricePoids(Matrice),                                    % Recupere la matrice des poids.
+    nth1(NumLigne,Matrice,Ligne),                             % Recupere la ligne NumLigne de la matrice.
+    nth1(Colonne,Ligne,Poids).                                % Recupere le poids de la case Colonne.
+
+% Somme des poids des cases occupees par Joueur.
+scorePoids(Plateau,Joueur,Score) :-
+    findall(Poids,(case(Plateau,NumLigne,Colonne,Joueur),     % Parcourt les cases du joueur
+                   poids(NumLigne,Colonne,Poids)),ListePoids),% et collecte le poids de chacune.
+    sum_list(ListePoids,Score).                               % Additionne tous ces poids.
+
+% Heuristique : score de Joueur moins score de son adversaire (> 0 = avantage Joueur).
+heuristique(Plateau,Joueur,Valeur) :-
+    changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
+    scorePoids(Plateau,Joueur,ScoreJoueur),                   % Score des pions de Joueur.
+    scorePoids(Plateau,Adversaire,ScoreAdversaire),           % Score des pions de l'adversaire.
+    Valeur is ScoreJoueur-ScoreAdversaire.                    % Difference des deux scores.
+
+% Score d'une partie gagnee : bien au-dessus de toute valeur de l'heuristique.
+scoreVictoire(10000).                                         % La somme de la matrice ne vaut que 276.
+
+% Evaluation : +scoreVictoire si Joueur a gagne, -scoreVictoire s'il a perdu,
+% 0 en cas d'egalite (plateau plein), sinon heuristique.
+evaluation(Plateau,Joueur,Valeur) :-
+    changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
+    scoreVictoire(Victoire),                                  % Recupere le score d'une victoire.
+    ( gagne(Plateau,Joueur) -> Valeur = Victoire              % Joueur a gagne : score enorme positif.
+    ; gagne(Plateau,Adversaire) -> Valeur is -Victoire        % Joueur a perdu : score enorme negatif.
+    ; \+ coupAutorise(Plateau,_) -> Valeur = 0                % Plateau plein sans gagnant : egalite.
+    ; heuristique(Plateau,Joueur,Valeur)                      % Sinon : evaluation par la matrice de poids.
+    ).
+
 % --- Strategies des joueurs (humain et IA) ---
 % Un coup gagnant est une colonne jouable qui donne la victoire immediatement.
 coupGagnant(Plateau,Joueur,Colonne) :-
