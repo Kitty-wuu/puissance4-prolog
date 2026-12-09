@@ -1,6 +1,7 @@
-% Puissance 4 - V0.3 : menu de selection, joueur humain, IA avec coup gagnant et IA minmax.
+% Puissance 4 - V0.3 : menu de selection, joueur humain, IA avec coup gagnant, IA minmax et IA alpha-beta.
 :- use_module(library(random)).                               % Charge random_member/2 pour les choix aleatoires.
 :- dynamic plateau/1.                                         % Autorise la modification dynamique du plateau courant.
+:- discontiguous choisirCoup/4.                               % Les strategies sont definies pres de leurs predicats.
 
 % --- Initialisation du plateau (6 lignes x 7 colonnes, du haut vers le bas) ---
 % - = case vide, x et o = pions des deux joueurs.
@@ -163,7 +164,7 @@ choisirCoup(ia_minmax,Plateau,Joueur,Colonne) :-
     random_member(Colonne,MeilleursCoups),                    % et en choisit un au hasard.
     format('Score minmax du coup joue : ~w~n',[Meilleure]).   % Affiche le score minmax du coup choisi.
 
-profondeurMinMax(5).                                          % L'IA minmax regarde 3 demi-coups devant elle.
+profondeurMinMax(5).                                          % L'IA minmax regarde 5 demi-coups devant elle.
 
 % minmax(Plateau,Joueur,Courant,Profondeur,Valeur) : Valeur de Plateau pour Joueur (l'IA),
 % sachant que Courant doit jouer et qu'il reste Profondeur demi-coups a explorer.
@@ -184,6 +185,98 @@ minmax(Plateau,Joueur,Courant,Profondeur,Valeur) :-
             Valeurs),
     ( Courant == Joueur -> max_list(Valeurs,Valeur)           % Tour de l'IA : elle maximise.
     ; min_list(Valeurs,Valeur)                                % Tour de l'adversaire : il minimise.
+    ).
+
+% IA alpha-beta : meme principe que l'IA minmax, mais sans explorer les branches
+% qui ne peuvent pas changer le resultat. Ce gain de temps lui permet de
+% regarder plus loin : profondeurAlphaBeta demi-coups au lieu de profondeurMinMax.
+choisirCoup(ia_alphabeta,Plateau,Joueur,Colonne) :-
+    profondeurAlphaBeta(Profondeur),                          % Nombre de demi-coups a explorer.
+    coupAlphaBeta(Plateau,Joueur,Profondeur,Colonne,Valeur),  % Cherche le meilleur coup.
+    format('Score alpha-beta du coup joue : ~w~n',[Valeur]).  % Affiche le score du coup choisi.
+
+profondeurAlphaBeta(7).                                       % L'IA alpha-beta regarde 7 demi-coups devant elle.
+
+% coupAlphaBeta(Plateau,Joueur,Profondeur,Colonne,Valeur) : Colonne est le meilleur coup
+% de Joueur en explorant Profondeur demi-coups, et Valeur sa valeur minmax.
+% Les coups sont parcourus dans un ordre aleatoire : le premier coup de valeur
+% maximale rencontre est garde, ce qui revient a tirer au hasard parmi les meilleurs.
+coupAlphaBeta(Plateau,Joueur,Profondeur,Colonne,Valeur) :-
+    ProfondeurRestante is Profondeur-1,                       % Le coup de l'IA compte pour un demi-coup.
+    findall(Coup,coupAutorise(Plateau,Coup),Coups),           % Liste toutes les colonnes jouables
+    random_permutation(Coups,CoupsMelanges),                  % et les melange pour departager les ex aequo.
+    infini(Infini), MoinsInfini is -Infini,                   % Aucun coup evalue : alpha = -infini.
+    meilleurCoupAlphaBeta(CoupsMelanges,Plateau,Joueur,ProfondeurRestante,
+                          MoinsInfini-aucun,Valeur-Colonne).  % Parcourt les coups en elaguant.
+
+infini(100000).                                               % Borne superieure a toute evaluation.
+
+% Ordre d'exploration : le centre d'abord, car les meilleurs coups y sont souvent.
+% Trouver tot un bon coup resserre la fenetre ]Alpha,Beta[ et provoque plus de coupures.
+ordreColonnes([4,3,5,2,6,1,7]).
+coupsOrdonnes(Plateau,Coups) :-
+    ordreColonnes(Ordre),                                     % Recupere l'ordre d'exploration
+    include(coupAutorise(Plateau),Ordre,Coups).               % et ne garde que les colonnes jouables.
+
+% meilleurCoupAlphaBeta(Coups,Plateau,Joueur,Profondeur,Alpha-CoupActuel,Meilleur) :
+% evalue les coups de l'IA un par un ; Alpha est la meilleure valeur trouvee jusqu'ici
+% (atteinte par CoupActuel) et sert de borne pour elaguer les coups suivants.
+meilleurCoupAlphaBeta([],_,_,_,Meilleur,Meilleur).            % Plus de coup : le meilleur est trouve.
+meilleurCoupAlphaBeta([Coup|Reste],Plateau,Joueur,Profondeur,Alpha-CoupActuel,Meilleur) :-
+    jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),            % Simule le coup de l'IA.
+    changer(Joueur,Adversaire),                               % Apres ce coup, l'adversaire joue.
+    infini(Beta),                                             % A la racine, beta = +infini.
+    alphabeta(NouveauPlateau,Joueur,Adversaire,Profondeur,
+              Alpha,Beta,Valeur),                             % Evalue la suite dans la fenetre ]Alpha,Beta[.
+    ( Valeur > Alpha -> NouveauMeilleur = Valeur-Coup         % Strictement meilleur : on le retient.
+    ; NouveauMeilleur = Alpha-CoupActuel                      % Sinon on garde le coup precedent.
+    ),
+    meilleurCoupAlphaBeta(Reste,Plateau,Joueur,Profondeur,
+                          NouveauMeilleur,Meilleur).          % Passe aux coups suivants.
+
+% alphabeta(Plateau,Joueur,Courant,Profondeur,Alpha,Beta,Valeur) : comme minmax/5, mais on
+% sait deja que l'IA peut obtenir au moins Alpha et l'adversaire au plus Beta ailleurs.
+% Si la vraie valeur V est dans ]Alpha,Beta[, Valeur = V ; si V =< Alpha, Valeur =< Alpha ;
+% si V >= Beta, Valeur >= Beta. Avec Alpha = -infini et Beta = +infini, Valeur = minmax.
+alphabeta(Plateau,Joueur,_,Profondeur,_,_,Valeur) :-
+    gameover(Plateau,_), !,                                   % Partie finie (victoire, defaite, egalite) :
+    evaluation(Plateau,Joueur,Evaluation),                    % evalue la position finale,
+    Valeur is Evaluation+sign(Evaluation)*Profondeur.         % gagner tot et perdre tard valent mieux.
+alphabeta(Plateau,Joueur,_,0,_,_,Valeur) :- !,                % Profondeur maximale atteinte :
+    evaluation(Plateau,Joueur,Valeur).                        % evalue la position avec l'heuristique.
+alphabeta(Plateau,Joueur,Courant,Profondeur,Alpha,Beta,Valeur) :-
+    ProfondeurRestante is Profondeur-1,                       % Descend d'un demi-coup.
+    coupsOrdonnes(Plateau,Coups),                             % Coups possibles, du centre vers les bords.
+    ( Courant == Joueur ->                                    % Tour de l'IA : elle maximise.
+        noeudMax(Coups,Plateau,Joueur,ProfondeurRestante,Alpha,Beta,Valeur)
+    ; noeudMin(Coups,Plateau,Joueur,Courant,ProfondeurRestante,Alpha,Beta,Valeur)
+    ).                                                        % Tour de l'adversaire : il minimise.
+
+% Noeud max : l'IA joue. Alpha monte a chaque coup meilleur que les precedents.
+noeudMax([],_,_,_,Alpha,_,Alpha).                             % Tous les coups vus : la valeur est Alpha.
+noeudMax([Coup|Reste],Plateau,Joueur,Profondeur,Alpha,Beta,Valeur) :-
+    jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),            % Simule le coup de l'IA.
+    changer(Joueur,Adversaire),                               % Ensuite, c'est a l'adversaire.
+    alphabeta(NouveauPlateau,Joueur,Adversaire,Profondeur,
+              Alpha,Beta,ValeurCoup),                         % Evalue ce coup.
+    ( ValeurCoup >= Beta -> Valeur = ValeurCoup               % Coupure beta : l'adversaire evitera ce noeud,
+                                                              % inutile de regarder les autres coups.
+    ; NouvelAlpha is max(Alpha,ValeurCoup),                   % Sinon, met a jour la meilleure valeur
+      noeudMax(Reste,Plateau,Joueur,Profondeur,
+               NouvelAlpha,Beta,Valeur)                       % et continue avec les coups suivants.
+    ).
+
+% Noeud min : l'adversaire joue. Beta descend a chaque coup pire pour l'IA.
+noeudMin([],_,_,_,_,_,Beta,Beta).                             % Tous les coups vus : la valeur est Beta.
+noeudMin([Coup|Reste],Plateau,Joueur,Courant,Profondeur,Alpha,Beta,Valeur) :-
+    jouerCoup(Plateau,Coup,NouveauPlateau,Courant),           % Simule le coup de l'adversaire.
+    alphabeta(NouveauPlateau,Joueur,Joueur,Profondeur,
+              Alpha,Beta,ValeurCoup),                         % Evalue ce coup (l'IA rejoue ensuite).
+    ( ValeurCoup =< Alpha -> Valeur = ValeurCoup              % Coupure alpha : l'IA evitera ce noeud,
+                                                              % inutile de regarder les autres coups.
+    ; NouveauBeta is min(Beta,ValeurCoup),                    % Sinon, met a jour la pire valeur pour l'IA
+      noeudMin(Reste,Plateau,Joueur,Courant,Profondeur,
+               Alpha,NouveauBeta,Valeur)                      % et continue avec les coups suivants.
     ).
 
 % --- Moteur de partie ---
@@ -208,11 +301,12 @@ jouer(Joueur,StratCourante,StratSuivante) :-
 choixJoueur(1,humain).                                        % Option 1 du menu : joueur humain.
 choixJoueur(2,ia_aleatoire).                                  % Option 2 du menu : IA aleatoire.
 choixJoueur(3,ia_gagnante).                                   % Option 3 du menu : IA aleatoire avec coup gagnant.
-choixJoueur(4,ia_minmax).                                     % Option 4 du menu : IA minmax profondeur 3.
+choixJoueur(4,ia_minmax).                                     % Option 4 du menu : IA minmax profondeur 5.
+choixJoueur(5,ia_alphabeta).                                  % Option 5 du menu : IA alpha-beta profondeur 7.
 
 demanderJoueur(Joueur,Strategie) :-
     write('Joueur '), write(Joueur),                          % Indique le joueur a configurer (x ou o).
-    write(' (1=Humain, 2=IA aleatoire, 3=IA gagnante, 4=IA minmax3, ex: 1.) : '), % Affiche les choix disponibles.
+    write(' (1=Humain, 2=IA aleatoire, 3=IA gagnante, 4=IA minmax, 5=IA alpha-beta, ex: 1.) : '), % Affiche les choix disponibles.
     read(Choix),                                              % Lit le numero saisi par l'utilisateur.
     ( Choix == end_of_file -> fail                            % Arrete proprement si l'entree est fermee.
     ; integer(Choix), choixJoueur(Choix,Strategie) -> true    % Valide que le numero correspond a une strategie.
@@ -225,7 +319,8 @@ go :-
     writeln('1. Humain'),                                     % Affiche l'option 1.
     writeln('2. IA aleatoire'),                               % Affiche l'option 2.
     writeln('3. IA aleatoire avec coup gagnant'),             % Affiche l'option 3.
-    writeln('4. IA minmax (profondeur 3)'),                   % Affiche l'option 4.
+    writeln('4. IA minmax (profondeur 5)'),                   % Affiche l'option 4.
+    writeln('5. IA minmax avec elagage alpha-beta (profondeur 7)'), % Affiche l'option 5.
     nl,                                                       % Saute une ligne pour la lisibilite.
     demanderJoueur(x,StratX),                                 % Demande le type du joueur x (qui commence).
     demanderJoueur(o,StratO),                                 % Demande le type du joueur o.

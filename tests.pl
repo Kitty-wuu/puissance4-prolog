@@ -309,3 +309,100 @@ testMinMaxDefaiteTardiveMoinsGrave :-
 testChoixJoueurMinMax :-
     choixJoueur(4,Strategie),
     Strategie == ia_minmax.
+
+% --- IA alpha-beta ---------------------------------------------
+
+% Positions de test variees : debut de partie, menaces, partie avancee.
+positionTest([]).
+positionTest([4-x,1-o]).
+positionTest([1-x,2-x,3-x]).
+positionTest([1-o,2-o,3-o,7-x]).
+positionTest([4-x,4-o,3-x,5-o,3-x,3-o,2-x]).
+positionTest([4-x,4-o,4-x,4-o,3-x,5-o,5-x,3-o,2-x,6-o,6-x]).
+
+% Avec la fenetre complete ]-infini,+infini[, alpha-beta donne exactement la valeur
+% du minmax, quel que soit le joueur qui doit jouer et la profondeur.
+testAlphaBetaEgalMinMax :-
+    infini(Infini), MoinsInfini is -Infini,
+    forall(( positionTest(Coups), plateauApres(Coups,Plateau),
+             member(Joueur,[x,o]), member(Courant,[x,o]),
+             between(0,4,Profondeur) ),
+           ( minmax(Plateau,Joueur,Courant,Profondeur,ValeurMinMax),
+             alphabeta(Plateau,Joueur,Courant,Profondeur,
+                       MoinsInfini,Infini,ValeurAlphaBeta),
+             ValeurAlphaBeta =:= ValeurMinMax )).
+
+% Si la vraie valeur est hors de la fenetre, alpha-beta renvoie une borne du bon cote.
+testAlphaBetaRespecteLaFenetre :-
+    infini(Infini), MoinsInfini is -Infini,
+    forall(( positionTest(Coups), plateauApres(Coups,Plateau),
+             member(Courant,[x,o]) ),
+           ( minmax(Plateau,x,Courant,3,V),
+             VMoins is V-1, VPlus is V+1,
+             alphabeta(Plateau,x,Courant,3,V,Infini,R1), R1 =< V,          % V =< Alpha
+             alphabeta(Plateau,x,Courant,3,MoinsInfini,V,R2), R2 >= V,     % V >= Beta
+             alphabeta(Plateau,x,Courant,3,VMoins,VPlus,R3), R3 =:= V )).  % V dans la fenetre
+
+testOrdreColonnesCentreDAbord :-
+    plateauInitial(Plateau),
+    coupsOrdonnes(Plateau,Coups),
+    Coups == [4,3,5,2,6,1,7].
+
+testOrdreColonnesSansColonnePleine :-
+    plateauApres([4-x,4-o,4-x,4-o,4-x,4-o],Plateau),
+    coupsOrdonnes(Plateau,Coups),
+    Coups == [3,5,2,6,1,7].
+
+testIAAlphaBetaJoueAutorise :-
+    plateauInitial(Plateau),
+    choisirCoup(ia_alphabeta,Plateau,x,Colonne),
+    coupAutorise(Plateau,Colonne).
+
+testIAAlphaBetaJoueCoupGagnant :-
+    plateauApres([1-x,2-x,3-x],Plateau),
+    choisirCoup(ia_alphabeta,Plateau,x,Colonne),
+    Colonne == 4.
+
+% o menace de gagner en colonne 4 : x doit bloquer.
+testIAAlphaBetaBloqueAdversaire :-
+    plateauApres([1-o,2-o,3-o,7-x],Plateau),
+    choisirCoup(ia_alphabeta,Plateau,x,Colonne),
+    Colonne == 4.
+
+% A profondeur egale, le coup choisi par alpha-beta fait toujours partie des
+% meilleurs coups du minmax, avec la meme valeur. (La comparaison se fait a
+% profondeur 4 : un minmax a la profondeur de l'IA alpha-beta serait trop lent.)
+testCoupAlphaBetaEstUnMeilleurCoupMinMax :-
+    Profondeur = 4, ProfondeurRestante is Profondeur-1,
+    forall(( positionTest(Coups), plateauApres(Coups,Plateau),
+             \+ gameover(Plateau,_), member(Joueur,[x,o]) ),
+           ( changer(Joueur,Adversaire),
+             findall(Valeur-Coup,
+                     ( coupAutorise(Plateau,Coup),
+                       jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),
+                       minmax(NouveauPlateau,Joueur,Adversaire,
+                              ProfondeurRestante,Valeur) ),
+                     CoupsEvalues),
+             max_member(Meilleure-_,CoupsEvalues),
+             coupAlphaBeta(Plateau,Joueur,Profondeur,Colonne,ValeurAlphaBeta),
+             ValeurAlphaBeta =:= Meilleure,
+             memberchk(Meilleure-Colonne,CoupsEvalues) )).
+
+% Les ex aequo sont departages au hasard : sur le plateau vide a profondeur 5,
+% les colonnes 2, 4 et 6 ont la meme valeur minmax et doivent toutes sortir.
+testCoupAlphaBetaDepartageAuHasard :-
+    plateauInitial(Plateau),
+    findall(Colonne,( between(1,30,_),
+                      coupAlphaBeta(Plateau,x,5,Colonne,_) ),Colonnes),
+    sort(Colonnes,ColonnesDistinctes),
+    ColonnesDistinctes == [2,4,6].
+
+% L'elagage permet a l'IA alpha-beta de regarder plus loin que l'IA minmax.
+testProfondeurAlphaBetaSuperieureMinMax :-
+    profondeurAlphaBeta(ProfondeurAlphaBeta),
+    profondeurMinMax(ProfondeurMinMax),
+    ProfondeurAlphaBeta > ProfondeurMinMax.
+
+testChoixJoueurAlphaBeta :-
+    choixJoueur(5,Strategie),
+    Strategie == ia_alphabeta.
