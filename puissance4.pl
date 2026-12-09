@@ -1,4 +1,5 @@
 % Puissance 4 - V0.3 : menu de selection, joueur humain, IA avec coup gagnant, IA minmax et IA alpha-beta.
+% Puissance 4 - V0.4 : IA minmax avec heuristique tactique.
 :- use_module(library(random)).                               % Charge random_member/2 pour les choix aleatoires.
 :- dynamic plateau/1.                                         % Autorise la modification dynamique du plateau courant.
 :- discontiguous choisirCoup/4.                               % Les strategies sont definies pres de leurs predicats.
@@ -74,36 +75,64 @@ gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant. % S
 gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).      % Sinon, si aucune colonne n'est libre, egalite.
 egalite :- plateau(Plateau), gameover(Plateau,egalite).       % Verifie si le plateau courant est a egalite.
 
-% --- Heuristique : matrice de poids des cases ---
-% Le poids d'une case est le nombre d'alignements de 4 qui la traversent :
-% une case centrale participe a plus d'alignements qu'une case du bord.
-matricePoids([[3,4, 5, 7, 5,4,3],                             % Ligne 1 (haut du plateau).
-              [4,6, 8,10, 8,6,4],                             % Ligne 2.
-              [5,8,11,13,11,8,5],                             % Ligne 3.
-              [5,8,11,13,11,8,5],                             % Ligne 4.
-              [4,6, 8,10, 8,6,4],                             % Ligne 5.
-              [3,4, 5, 7, 5,4,3]]).                           % Ligne 6 (bas du plateau).
+% --- Heuristique tactique : alignements et gravite ---
+% Les extremites suffisent pour verifier les limites du plateau.
+alignementPossible(L,C,DL,DC) :-
+    between(1,6,L), between(1,7,C), direction(DL,DC),
+    LF is L+3*DL, CF is C+3*DC,
+    between(1,6,LF), between(1,7,CF).
 
-poids(NumLigne,Colonne,Poids) :-
-    matricePoids(Matrice),                                    % Recupere la matrice des poids.
-    nth1(NumLigne,Matrice,Ligne),                             % Recupere la ligne NumLigne de la matrice.
-    nth1(Colonne,Ligne,Poids).                                % Recupere le poids de la case Colonne.
+contenuAlignement(Plateau,L,C,DL,DC,Contenu) :-
+    findall(Pion,
+        (between(0,3,I), LI is L+I*DL, CI is C+I*DC,
+         case(Plateau,LI,CI,Pion)), Contenu).
 
-% Somme des poids des cases occupees par Joueur.
-scorePoids(Plateau,Joueur,Score) :-
-    findall(Poids,(case(Plateau,NumLigne,Colonne,Joueur),     % Parcourt les cases du joueur
-                   poids(NumLigne,Colonne,Poids)),ListePoids),% et collecte le poids de chacune.
-    sum_list(ListePoids,Score).                               % Additionne tous ces poids.
+poidsAlignement(0,0).
+poidsAlignement(1,1).
+poidsAlignement(2,10).
+poidsAlignement(3,100).
+poidsAlignement(4,0). % Les victoires sont traitees par evaluation/3.
 
-% Heuristique : score de Joueur moins score de son adversaire (> 0 = avantage Joueur).
+compterPions(Contenu,Joueur,Nombre) :-
+    findall(Joueur,member(Joueur,Contenu),Pions),
+    length(Pions,Nombre).
+
+scoreAlignement(Contenu,Joueur,Score) :-
+    changer(Joueur,Adversaire),
+    compterPions(Contenu,Joueur,N1),
+    compterPions(Contenu,Adversaire,N2),
+    ( N1 =:= 0 -> poidsAlignement(N2,Poids), Score is -Poids
+    ; N2 =:= 0 -> poidsAlignement(N1,Score)
+    ; Score = 0 ).
+
+% Prise en compte de la gravite.
+% Une case vide est jouable si elle est en bas ou soutenue.
+caseJouable(Plateau,L,C) :-
+    case(Plateau,L,C,-),
+    ( L =:= 6 -> true
+    ; Dessous is L+1,
+      case(Plateau,Dessous,C,Pion), Pion \== - ).
+
+% Reduit les menaces non jouables a un quart de leur valeur.
+scoreAlignementTactique(Plateau,L,C,DL,DC,Joueur,Score) :-
+    contenuAlignement(Plateau,L,C,DL,DC,Contenu),
+    scoreAlignement(Contenu,Joueur,Base),
+    ( abs(Base) =:= 100 ->
+        nth0(I,Contenu,-),
+        LV is L+I*DL, CV is C+I*DC,
+        ( caseJouable(Plateau,LV,CV) -> Score = Base
+        ; Score is Base // 4 )
+    ; Score = Base ).
+
 heuristique(Plateau,Joueur,Valeur) :-
-    changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
-    scorePoids(Plateau,Joueur,ScoreJoueur),                   % Score des pions de Joueur.
-    scorePoids(Plateau,Adversaire,ScoreAdversaire),           % Score des pions de l'adversaire.
-    Valeur is ScoreJoueur-ScoreAdversaire.                    % Difference des deux scores.
+    findall(Score,
+        (alignementPossible(L,C,DL,DC),
+         scoreAlignementTactique(Plateau,L,C,DL,DC,Joueur,Score)),
+        Scores),
+    sum_list(Scores,Valeur).
 
 % Score d'une partie gagnee : bien au-dessus de toute valeur de l'heuristique.
-scoreVictoire(10000).                                         % La somme de la matrice ne vaut que 276.
+scoreVictoire(10000).                                         % 69 alignements, au plus 100 points chacun (6900).
 
 % Evaluation : +scoreVictoire si Joueur a gagne, -scoreVictoire s'il a perdu,
 % 0 en cas d'egalite (plateau plein), sinon heuristique.
@@ -113,7 +142,7 @@ evaluation(Plateau,Joueur,Valeur) :-
     ( gagne(Plateau,Joueur) -> Valeur = Victoire              % Joueur a gagne : score enorme positif.
     ; gagne(Plateau,Adversaire) -> Valeur is -Victoire        % Joueur a perdu : score enorme negatif.
     ; \+ coupAutorise(Plateau,_) -> Valeur = 0                % Plateau plein sans gagnant : egalite.
-    ; heuristique(Plateau,Joueur,Valeur)                      % Sinon : evaluation par la matrice de poids.
+    ; heuristique(Plateau,Joueur,Valeur)                      % Sinon : evaluation tactique.
     ).
 
 % --- Strategies des joueurs (humain et IA) ---

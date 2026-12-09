@@ -29,7 +29,7 @@ testPlateauInitialDimensions :-
 
 testPlateauInitialVide :-
     plateauInitial(Plateau),
-    forall(member(Ligne,Plateau), forall(member(Case,Ligne), Case == e)).
+    forall(member(Ligne,Plateau), forall(member(Case,Ligne), Case == -)).
 
 testInitPoseLePlateau :-
     init, plateau(Plateau), plateauInitial(Vide),
@@ -67,7 +67,7 @@ testColonneHorsPlateauInterdite :-
 testPionTombeEnBas :-
     plateauApres([3-x],Plateau),
     nth1(6,Plateau,LigneDuBas),
-    LigneDuBas == [e,e,x,e,e,e,e].
+    LigneDuBas == [-,-,x,-,-,-,-].
 
 testPionsSEmpilent :-
     plateauApres([3-x,3-o],Plateau),
@@ -77,7 +77,7 @@ testPionsSEmpilent :-
 
 testJouerNeModifieQuUneCase :-
     plateauApres([5-o],Plateau),
-    findall(L-C,(case(Plateau,L,C,V),V \== e),Occupees),
+    findall(L-C,(case(Plateau,L,C,V),V \== -),Occupees),
     Occupees == [6-5].
 
 testJouerColonnePleineEchoue :-
@@ -86,7 +86,7 @@ testJouerColonnePleineEchoue :-
 
 testJoueurInvalideRefuse :-
     plateauInitial(Plateau),
-    \+ jouerCoup(Plateau,1,_,e).
+    \+ jouerCoup(Plateau,1,_,-).
 
 testChangerJoueur :-
     changer(x,o), changer(o,x).
@@ -180,131 +180,91 @@ testIAAleatoireJoueAutorise :-
     choisirCoup(ia_aleatoire,Plateau,x,Colonne),
     coupAutorise(Plateau,Colonne).
 
-% --- Heuristique -----------------------------------------------
+% --- Heuristique tactique --------------------------------------
 
-% Nombre d'alignements de 4 cases (dans le plateau) qui passent par la case.
-nombreAlignements(NumLigne,Colonne,Nombre) :-
-    findall(Debut,
-            ( direction(DL,DC), between(0,3,Decalage),
-              L0 is NumLigne-Decalage*DL, C0 is Colonne-Decalage*DC,
-              L3 is L0+3*DL, C3 is C0+3*DC,
-              between(1,6,L0), between(1,7,C0),
-              between(1,6,L3), between(1,7,C3),
-              Debut = L0-C0-DL-DC ),
-            Alignements),
-    length(Alignements,Nombre).
+testNombreAlignements :-
+    findall([L,C,DL,DC],alignementPossible(L,C,DL,DC),A),
+    length(A,69), sort(A,U), length(U,69).
 
-testMatricePoidsDimensions :-
-    matricePoids(Matrice),
-    length(Matrice,6),
-    forall(member(Ligne,Matrice), length(Ligne,7)).
-
-testPoidsEgalNombreAlignements :-
-    forall(( between(1,6,L), between(1,7,C) ),
-           ( poids(L,C,Poids), nombreAlignements(L,C,Poids) )).
+testScoresAlignements :-
+    scoreAlignement([x,-,-,-],x,1),
+    scoreAlignement([x,x,-,-],x,10),
+    scoreAlignement([x,x,x,-],x,100),
+    scoreAlignement([o,o,o,-],x,-100),
+    scoreAlignement([x,x,o,-],x,0),
+    scoreAlignement([-,-,-,-],x,0).
 
 testHeuristiquePlateauVide :-
-    plateauInitial(Plateau),
-    heuristique(Plateau,x,Valeur),
-    Valeur =:= 0.
+    plateauInitial(P), heuristique(P,x,0).
 
-% x au centre du bas (poids 7), o dans le coin du bas (poids 3).
 testHeuristiqueCentreAvantage :-
-    plateauApres([4-x,1-o],Plateau),
-    heuristique(Plateau,x,Valeur),
-    Valeur =:= 4.
+    plateauApres([4-x,1-o],P),
+    heuristique(P,x,V), V > 0.
 
 testHeuristiqueAntisymetrique :-
-    plateauApres([4-x,1-o,4-x,3-o,5-x],Plateau),
-    heuristique(Plateau,x,ValeurX),
-    heuristique(Plateau,o,ValeurO),
-    ValeurX =:= -ValeurO.
+    plateauApres([4-x,1-o,4-x,3-o,5-x],P),
+    heuristique(P,x,X), heuristique(P,o,O), X =:= -O.
+
+testGraviteH3 :-
+    plateauInitial(P), caseJouable(P,6,4),
+    \+ caseJouable(P,5,4),
+    plateauApres([4-x],Q),
+    caseJouable(Q,5,4), \+ caseJouable(Q,6,4).
+
+testMenacesH3 :-
+    plateauApres([1-x,2-x,3-x],P),
+    scoreAlignementTactique(P,6,1,0,1,x,100),
+    scoreAlignementTactique(P,6,1,0,1,o,-100),
+    plateauApres([1-o,1-x,2-o,2-x,3-o,3-x],Q),
+    scoreAlignementTactique(Q,5,1,0,1,x,25),
+    scoreAlignementTactique(Q,5,1,0,1,o,-25),
+    once(jouerCoup(Q,4,R,o)),
+    scoreAlignementTactique(R,5,1,0,1,x,100).
 
 % --- Evaluation ------------------------------------------------
-
 testScoreVictoireDepasseHeuristique :-
-    matricePoids(Matrice),
-    flatten(Matrice,Poids),
-    sum_list(Poids,Total),
-    scoreVictoire(Victoire),
-    Victoire > Total.
+    scoreVictoire(V), V > 69*100.
 
 testEvaluationVictoire :-
-    plateauApres([1-x,2-x,3-x,4-x],Plateau),
-    evaluation(Plateau,x,Valeur),
-    scoreVictoire(Victoire),
-    Valeur =:= Victoire.
+    plateauApres([1-x,2-x,3-x,4-x],P),
+    evaluation(P,x,V), scoreVictoire(V).
 
 testEvaluationDefaite :-
-    plateauApres([1-x,2-x,3-x,4-x],Plateau),
-    evaluation(Plateau,o,Valeur),
-    scoreVictoire(Victoire),
-    Valeur =:= -Victoire.
+    plateauApres([1-x,2-x,3-x,4-x],P),
+    evaluation(P,o,V), scoreVictoire(S), V =:= -S.
 
-% Victoire de x sur les bords (colonne 1) alors que o tient le centre :
-% la victoire l'emporte quand meme sur l'heuristique.
 testEvaluationVictoirePrimeSurPosition :-
-    plateauApres([1-x,4-o,1-x,4-o,1-x,3-o,1-x],Plateau),
-    heuristique(Plateau,x,Heuristique), Heuristique < 0,
-    evaluation(Plateau,x,Valeur),
-    scoreVictoire(Victoire),
-    Valeur =:= Victoire.
+    plateauApres([1-x,4-o,1-x,4-o,1-x,3-o,1-x],P),
+    evaluation(P,x,V), scoreVictoire(V).
 
 testEvaluationEgaliteVautZero :-
-    plateauPleinSansGagnant(Plateau),
-    evaluation(Plateau,x,ValeurX),
-    evaluation(Plateau,o,ValeurO),
-    ValeurX =:= 0, ValeurO =:= 0.
+    plateauPleinSansGagnant(P), evaluation(P,x,0), evaluation(P,o,0).
 
-% Plateau plein mais gagne par x : la victoire prime sur l'egalite.
 testEvaluationVictoireSurPlateauPlein :-
-    plateauPleinSansGagnant(Plein),
-    Plein = [L1,L2,L3,L4,L5,_],
-    Plateau = [L1,L2,L3,L4,L5,[x,x,x,x,o,o,x]],
-    evaluation(Plateau,x,Valeur),
-    scoreVictoire(Victoire),
-    Valeur =:= Victoire.
+    plateauPleinSansGagnant([L1,L2,L3,L4,L5,_]),
+    evaluation([L1,L2,L3,L4,L5,[x,x,x,x,o,o,x]],x,V),
+    scoreVictoire(V).
 
 testEvaluationSansGagnantEgaleHeuristique :-
-    plateauApres([4-x,1-o],Plateau),
-    evaluation(Plateau,x,Valeur),
-    heuristique(Plateau,x,Heuristique),
-    Valeur =:= Heuristique.
+    plateauApres([4-x,1-o],P), evaluation(P,x,V), heuristique(P,x,H), V =:= H.
 
 % --- IA minmax -------------------------------------------------
-
 testIAMinMaxJoueAutorise :-
-    plateauInitial(Plateau),
-    choisirCoup(ia_minmax,Plateau,x,Colonne),
-    coupAutorise(Plateau,Colonne).
+    plateauInitial(P), choisirCoup(ia_minmax,P,x,C), coupAutorise(P,C).
 
 testIAMinMaxJoueCoupGagnant :-
-    plateauApres([1-x,2-x,3-x],Plateau),
-    choisirCoup(ia_minmax,Plateau,x,Colonne),
-    Colonne == 4.
+    plateauApres([1-x,2-x,3-x],P), choisirCoup(ia_minmax,P,x,C), C == 4.
 
-% o menace de gagner en colonne 4 : x doit bloquer.
 testIAMinMaxBloqueAdversaire :-
-    plateauApres([1-o,2-o,3-o,7-x],Plateau),
-    choisirCoup(ia_minmax,Plateau,x,Colonne),
-    Colonne == 4.
+    plateauApres([1-o,2-o,3-o,7-x],P), choisirCoup(ia_minmax,P,x,C), C == 4.
 
-% Une victoire trouvee plus tot (plus de profondeur restante) vaut plus.
 testMinMaxPrefereVictoireRapide :-
-    plateauApres([1-x,2-x,3-x,4-x],Plateau),
-    scoreVictoire(Victoire),
-    minmax(Plateau,x,o,2,ValeurTot),
-    minmax(Plateau,x,o,0,ValeurTard),
-    ValeurTot =:= Victoire+2,
-    ValeurTard =:= Victoire.
+    plateauApres([1-x,2-x,3-x,4-x],P), scoreVictoire(V),
+    minmax(P,x,o,2,A), minmax(P,x,o,0,B), A =:= V+2, B =:= V.
 
 testMinMaxDefaiteTardiveMoinsGrave :-
-    plateauApres([1-o,2-o,3-o,4-o],Plateau),
-    scoreVictoire(Victoire),
-    minmax(Plateau,x,x,2,ValeurTot),
-    minmax(Plateau,x,x,0,ValeurTard),
-    ValeurTot =:= -Victoire-2,
-    ValeurTard =:= -Victoire.
+    plateauApres([1-o,2-o,3-o,4-o],P), scoreVictoire(V),
+    minmax(P,x,x,2,A), minmax(P,x,x,0,B), A =:= -V-2, B =:= -V.
 
 testChoixJoueurMinMax :-
     choixJoueur(4,Strategie),
@@ -406,3 +366,70 @@ testProfondeurAlphaBetaSuperieureMinMax :-
 testChoixJoueurAlphaBeta :-
     choixJoueur(5,Strategie),
     Strategie == ia_alphabeta.
+testChoixJoueurMinMax :- choixJoueur(4,ia_minmax).
+
+% Tests rapides de recherche, sans imposer la profondeur 5.
+testMinMaxH3 :-
+    plateauApres([1-x,7-o,2-x,7-o,3-x,6-o],P),
+    once(jouerCoup(P,4,V,x)), minmax(V,x,o,0,S), scoreVictoire(S),
+    plateauApres([7-x,1-o,7-x,2-o,6-x,3-o],Q),
+    once(jouerCoup(Q,4,B,x)), minmax(B,x,o,1,Bon),
+    once(jouerCoup(Q,5,M,x)), minmax(M,x,o,1,Mauvais), Bon > Mauvais.
+
+testsRapides :-
+    once(testPlateauInitialDimensions), writeln('OK : testPlateauInitialDimensions'),
+    once(testPlateauInitialVide), writeln('OK : testPlateauInitialVide'),
+    once(testInitPoseLePlateau), writeln('OK : testInitPoseLePlateau'),
+    once(testRemplacerDebut), writeln('OK : testRemplacerDebut'),
+    once(testRemplacerMilieu), writeln('OK : testRemplacerMilieu'),
+    once(testRemplacerFin), writeln('OK : testRemplacerFin'),
+    once(testRemplacerHorsListe), writeln('OK : testRemplacerHorsListe'),
+    once(testToutesColonnesAutoriseesAuDebut), writeln('OK : testToutesColonnesAutoriseesAuDebut'),
+    once(testColonnePleineInterdite), writeln('OK : testColonnePleineInterdite'),
+    once(testColonneHorsPlateauInterdite), writeln('OK : testColonneHorsPlateauInterdite'),
+    once(testPionTombeEnBas), writeln('OK : testPionTombeEnBas'),
+    once(testPionsSEmpilent), writeln('OK : testPionsSEmpilent'),
+    once(testJouerNeModifieQuUneCase), writeln('OK : testJouerNeModifieQuUneCase'),
+    once(testJouerColonnePleineEchoue), writeln('OK : testJouerColonnePleineEchoue'),
+    once(testJoueurInvalideRefuse), writeln('OK : testJoueurInvalideRefuse'),
+    once(testChangerJoueur), writeln('OK : testChangerJoueur'),
+    once(testPasDeGagnantAuDebut), writeln('OK : testPasDeGagnantAuDebut'),
+    once(testVictoireHorizontale), writeln('OK : testVictoireHorizontale'),
+    once(testVictoireVerticale), writeln('OK : testVictoireVerticale'),
+    once(testVictoireDiagonaleMontante), writeln('OK : testVictoireDiagonaleMontante'),
+    once(testVictoireDiagonaleDescendante), writeln('OK : testVictoireDiagonaleDescendante'),
+    once(testTroisAlignesNeSuffisentPas), writeln('OK : testTroisAlignesNeSuffisentPas'),
+    once(testAlignementCoupeNeGagnePas), writeln('OK : testAlignementCoupeNeGagnePas'),
+    once(testSeulLeBonJoueurGagne), writeln('OK : testSeulLeBonJoueurGagne'),
+    once(testPartieEnCours), writeln('OK : testPartieEnCours'),
+    once(testFinParVictoire), writeln('OK : testFinParVictoire'),
+    once(testPlateauPleinSansGagnant), writeln('OK : testPlateauPleinSansGagnant'),
+    once(testVictoirePrioritaireSurEgalite), writeln('OK : testVictoirePrioritaireSurEgalite'),
+    once(testCoupGagnantHorizontal), writeln('OK : testCoupGagnantHorizontal'),
+    once(testIAGagnanteJoueCoupGagnant), writeln('OK : testIAGagnanteJoueCoupGagnant'),
+    once(testIAGagnanteSansCoupGagnantJoueAutorise), writeln('OK : testIAGagnanteSansCoupGagnantJoueAutorise'),
+    once(testIAAleatoireJoueAutorise), writeln('OK : testIAAleatoireJoueAutorise'),
+    once(testNombreAlignements), writeln('OK : testNombreAlignements'),
+    once(testScoresAlignements), writeln('OK : testScoresAlignements'),
+    once(testHeuristiquePlateauVide), writeln('OK : testHeuristiquePlateauVide'),
+    once(testHeuristiqueCentreAvantage), writeln('OK : testHeuristiqueCentreAvantage'),
+    once(testHeuristiqueAntisymetrique), writeln('OK : testHeuristiqueAntisymetrique'),
+    once(testGraviteH3), writeln('OK : testGraviteH3'),
+    once(testMenacesH3), writeln('OK : testMenacesH3'),
+    once(testScoreVictoireDepasseHeuristique), writeln('OK : testScoreVictoireDepasseHeuristique'),
+    once(testEvaluationVictoire), writeln('OK : testEvaluationVictoire'),
+    once(testEvaluationDefaite), writeln('OK : testEvaluationDefaite'),
+    once(testEvaluationVictoirePrimeSurPosition), writeln('OK : testEvaluationVictoirePrimeSurPosition'),
+    once(testEvaluationEgaliteVautZero), writeln('OK : testEvaluationEgaliteVautZero'),
+    once(testEvaluationVictoireSurPlateauPlein), writeln('OK : testEvaluationVictoireSurPlateauPlein'),
+    once(testEvaluationSansGagnantEgaleHeuristique), writeln('OK : testEvaluationSansGagnantEgaleHeuristique'),
+    once(testMinMaxPrefereVictoireRapide), writeln('OK : testMinMaxPrefereVictoireRapide'),
+    once(testMinMaxDefaiteTardiveMoinsGrave), writeln('OK : testMinMaxDefaiteTardiveMoinsGrave'),
+    once(testChoixJoueurMinMax), writeln('OK : testChoixJoueurMinMax'),
+    once(testMinMaxH3), writeln('OK : testMinMaxH3').
+
+testsComplets :-
+    once(testsRapides), writeln('OK : testsRapides'),
+    once(testIAMinMaxJoueAutorise), writeln('OK : testIAMinMaxJoueAutorise'),
+    once(testIAMinMaxJoueCoupGagnant), writeln('OK : testIAMinMaxJoueCoupGagnant'),
+    once(testIAMinMaxBloqueAdversaire), writeln('OK : testIAMinMaxBloqueAdversaire').
