@@ -1,4 +1,4 @@
-% Puissance 4 - V0.3 : menu de selection, joueur humain, IA avec coup gagnant et IA minmax.
+% Puissance 4 - V0.4 : IA minmax avec heuristique tactique.
 :- use_module(library(random)).                               % Charge random_member/2 pour les choix aleatoires.
 :- dynamic plateau/1.                                         % Autorise la modification dynamique du plateau courant.
 
@@ -73,36 +73,64 @@ gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant. % S
 gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).      % Sinon, si aucune colonne n'est libre, egalite.
 egalite :- plateau(Plateau), gameover(Plateau,egalite).       % Verifie si le plateau courant est a egalite.
 
-% --- Heuristique : matrice de poids des cases ---
-% Le poids d'une case est le nombre d'alignements de 4 qui la traversent :
-% une case centrale participe a plus d'alignements qu'une case du bord.
-matricePoids([[3,4, 5, 7, 5,4,3],                             % Ligne 1 (haut du plateau).
-              [4,6, 8,10, 8,6,4],                             % Ligne 2.
-              [5,8,11,13,11,8,5],                             % Ligne 3.
-              [5,8,11,13,11,8,5],                             % Ligne 4.
-              [4,6, 8,10, 8,6,4],                             % Ligne 5.
-              [3,4, 5, 7, 5,4,3]]).                           % Ligne 6 (bas du plateau).
+% --- Heuristique tactique : alignements et gravite ---
+% Les extremites suffisent pour verifier les limites du plateau.
+alignementPossible(L,C,DL,DC) :-
+    between(1,6,L), between(1,7,C), direction(DL,DC),
+    LF is L+3*DL, CF is C+3*DC,
+    between(1,6,LF), between(1,7,CF).
 
-poids(NumLigne,Colonne,Poids) :-
-    matricePoids(Matrice),                                    % Recupere la matrice des poids.
-    nth1(NumLigne,Matrice,Ligne),                             % Recupere la ligne NumLigne de la matrice.
-    nth1(Colonne,Ligne,Poids).                                % Recupere le poids de la case Colonne.
+contenuAlignement(Plateau,L,C,DL,DC,Contenu) :-
+    findall(Pion,
+        (between(0,3,I), LI is L+I*DL, CI is C+I*DC,
+         case(Plateau,LI,CI,Pion)), Contenu).
 
-% Somme des poids des cases occupees par Joueur.
-scorePoids(Plateau,Joueur,Score) :-
-    findall(Poids,(case(Plateau,NumLigne,Colonne,Joueur),     % Parcourt les cases du joueur
-                   poids(NumLigne,Colonne,Poids)),ListePoids),% et collecte le poids de chacune.
-    sum_list(ListePoids,Score).                               % Additionne tous ces poids.
+poidsAlignement(0,0).
+poidsAlignement(1,1).
+poidsAlignement(2,10).
+poidsAlignement(3,100).
+poidsAlignement(4,0). % Les victoires sont traitees par evaluation/3.
 
-% Heuristique : score de Joueur moins score de son adversaire (> 0 = avantage Joueur).
+compterPions(Contenu,Joueur,Nombre) :-
+    findall(Joueur,member(Joueur,Contenu),Pions),
+    length(Pions,Nombre).
+
+scoreAlignement(Contenu,Joueur,Score) :-
+    changer(Joueur,Adversaire),
+    compterPions(Contenu,Joueur,N1),
+    compterPions(Contenu,Adversaire,N2),
+    ( N1 =:= 0 -> poidsAlignement(N2,Poids), Score is -Poids
+    ; N2 =:= 0 -> poidsAlignement(N1,Score)
+    ; Score = 0 ).
+
+% Prise en compte de la gravite.
+% Une case vide est jouable si elle est en bas ou soutenue.
+caseJouable(Plateau,L,C) :-
+    case(Plateau,L,C,-),
+    ( L =:= 6 -> true
+    ; Dessous is L+1,
+      case(Plateau,Dessous,C,Pion), Pion \== - ).
+
+% Reduit les menaces non jouables a un quart de leur valeur.
+scoreAlignementTactique(Plateau,L,C,DL,DC,Joueur,Score) :-
+    contenuAlignement(Plateau,L,C,DL,DC,Contenu),
+    scoreAlignement(Contenu,Joueur,Base),
+    ( abs(Base) =:= 100 ->
+        nth0(I,Contenu,-),
+        LV is L+I*DL, CV is C+I*DC,
+        ( caseJouable(Plateau,LV,CV) -> Score = Base
+        ; Score is Base // 4 )
+    ; Score = Base ).
+
 heuristique(Plateau,Joueur,Valeur) :-
-    changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
-    scorePoids(Plateau,Joueur,ScoreJoueur),                   % Score des pions de Joueur.
-    scorePoids(Plateau,Adversaire,ScoreAdversaire),           % Score des pions de l'adversaire.
-    Valeur is ScoreJoueur-ScoreAdversaire.                    % Difference des deux scores.
+    findall(Score,
+        (alignementPossible(L,C,DL,DC),
+         scoreAlignementTactique(Plateau,L,C,DL,DC,Joueur,Score)),
+        Scores),
+    sum_list(Scores,Valeur).
 
 % Score d'une partie gagnee : bien au-dessus de toute valeur de l'heuristique.
-scoreVictoire(10000).                                         % La somme de la matrice ne vaut que 276.
+scoreVictoire(10000).                                         % 69 alignements, au plus 100 points chacun (6900).
 
 % Evaluation : +scoreVictoire si Joueur a gagne, -scoreVictoire s'il a perdu,
 % 0 en cas d'egalite (plateau plein), sinon heuristique.
@@ -112,7 +140,7 @@ evaluation(Plateau,Joueur,Valeur) :-
     ( gagne(Plateau,Joueur) -> Valeur = Victoire              % Joueur a gagne : score enorme positif.
     ; gagne(Plateau,Adversaire) -> Valeur is -Victoire        % Joueur a perdu : score enorme negatif.
     ; \+ coupAutorise(Plateau,_) -> Valeur = 0                % Plateau plein sans gagnant : egalite.
-    ; heuristique(Plateau,Joueur,Valeur)                      % Sinon : evaluation par la matrice de poids.
+    ; heuristique(Plateau,Joueur,Valeur)                      % Sinon : evaluation tactique.
     ).
 
 % --- Strategies des joueurs (humain et IA) ---
@@ -163,7 +191,7 @@ choisirCoup(ia_minmax,Plateau,Joueur,Colonne) :-
     random_member(Colonne,MeilleursCoups),                    % et en choisit un au hasard.
     format('Score minmax du coup joue : ~w~n',[Meilleure]).   % Affiche le score minmax du coup choisi.
 
-profondeurMinMax(5).                                          % L'IA minmax regarde 3 demi-coups devant elle.
+profondeurMinMax(5).                                          % L'IA minmax regarde 5 demi-coups devant elle.
 
 % minmax(Plateau,Joueur,Courant,Profondeur,Valeur) : Valeur de Plateau pour Joueur (l'IA),
 % sachant que Courant doit jouer et qu'il reste Profondeur demi-coups a explorer.
@@ -208,11 +236,11 @@ jouer(Joueur,StratCourante,StratSuivante) :-
 choixJoueur(1,humain).                                        % Option 1 du menu : joueur humain.
 choixJoueur(2,ia_aleatoire).                                  % Option 2 du menu : IA aleatoire.
 choixJoueur(3,ia_gagnante).                                   % Option 3 du menu : IA aleatoire avec coup gagnant.
-choixJoueur(4,ia_minmax).                                     % Option 4 du menu : IA minmax profondeur 3.
+choixJoueur(4,ia_minmax).                                     % Option 4 du menu : IA minmax profondeur 5.
 
 demanderJoueur(Joueur,Strategie) :-
     write('Joueur '), write(Joueur),                          % Indique le joueur a configurer (x ou o).
-    write(' (1=Humain, 2=IA aleatoire, 3=IA gagnante, 4=IA minmax3, ex: 1.) : '), % Affiche les choix disponibles.
+    write(' (1=Humain, 2=IA aleatoire, 3=IA gagnante, 4=IA minmax5, ex: 1.) : '), % Affiche les choix disponibles.
     read(Choix),                                              % Lit le numero saisi par l'utilisateur.
     ( Choix == end_of_file -> fail                            % Arrete proprement si l'entree est fermee.
     ; integer(Choix), choixJoueur(Choix,Strategie) -> true    % Valide que le numero correspond a une strategie.
@@ -225,7 +253,7 @@ go :-
     writeln('1. Humain'),                                     % Affiche l'option 1.
     writeln('2. IA aleatoire'),                               % Affiche l'option 2.
     writeln('3. IA aleatoire avec coup gagnant'),             % Affiche l'option 3.
-    writeln('4. IA minmax (profondeur 3)'),                   % Affiche l'option 4.
+    writeln('4. IA minmax (profondeur 5)'),                   % Affiche l'option 4.
     nl,                                                       % Saute une ligne pour la lisibilite.
     demanderJoueur(x,StratX),                                 % Demande le type du joueur x (qui commence).
     demanderJoueur(o,StratO),                                 % Demande le type du joueur o.
