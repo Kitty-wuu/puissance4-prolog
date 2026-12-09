@@ -1,13 +1,13 @@
-% Puissance 4 - V0.2 : menu de selection, joueur humain et IA avec coup gagnant.
+% Puissance 4 - V0.3 : menu de selection, joueur humain, IA avec coup gagnant et IA minmax.
 :- use_module(library(random)).                               % Charge random_member/2 pour les choix aleatoires.
 :- dynamic plateau/1.                                         % Autorise la modification dynamique du plateau courant.
 
 % --- Initialisation du plateau (6 lignes x 7 colonnes, du haut vers le bas) ---
-% e = case vide, x et o = pions des deux joueurs.
+% - = case vide, x et o = pions des deux joueurs.
 plateauInitial(Plateau) :- length(Plateau,6),                 % Cree une liste de 6 lignes.
                            maplist(ligneVide,Plateau).        % Remplit chaque ligne avec une ligne vide.
 ligneVide(Ligne) :- length(Ligne,7),                          % Cree une ligne de 7 cases.
-                    maplist(=(e),Ligne).                      % Remplit chaque case avec le symbole e (vide).
+                    maplist(=(-),Ligne).                      % Remplit chaque case avec le symbole - (vide).
 init :- plateauInitial(Plateau),                              % Construit un plateau initial vide.
         retractall(plateau(_)),                               % Supprime l'ancien plateau eventuel en memoire.
         assertz(plateau(Plateau)).                            % Enregistre le nouveau plateau courant.
@@ -24,7 +24,7 @@ afficherLigne(Ligne) :-
 
 % --- Regles de base des coups ---
 coupAutorise([LigneDuHaut|_],Colonne) :-                      % Un coup est autorise si la colonne existe
-    nth1(Colonne,LigneDuHaut,e).                              % et si sa case superieure est encore vide (e).
+    nth1(Colonne,LigneDuHaut,-).                              % et si sa case superieure est encore vide (-).
 changer(x,o).                                                 % Alterne du joueur x vers le joueur o.
 changer(o,x).                                                 % Alterne du joueur o vers le joueur x.
 
@@ -40,7 +40,7 @@ jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur) :-
     memberchk(Joueur,[x,o]),                                  % Verifie que Joueur est bien x ou o.
     coupAutorise(Plateau,Colonne),                            % Verifie que la colonne choisie est jouable.
     findall(Num,(nth1(Num,Plateau,LigneTestee),                % Parcourt les lignes (1 a 6)
-                 nth1(Colonne,LigneTestee,e)),LignesLibres),  % et collecte les indices libres dans Colonne.
+                 nth1(Colonne,LigneTestee,-)),LignesLibres),  % et collecte les indices libres dans Colonne.
     last(LignesLibres,NumLigne),                              % Prend la derniere ligne libre (la plus basse).
     nth1(NumLigne,Plateau,Ligne),                             % Recupere cette ligne sur le plateau.
     remplacer(Colonne,Ligne,Joueur,NouvelleLigne),            % Place le pion du joueur dans cette ligne.
@@ -145,6 +145,47 @@ choisirCoup(ia_gagnante,Plateau,Joueur,Colonne) :-
 choisirCoup(ia_gagnante,Plateau,Joueur,Colonne) :-
     choisirCoup(ia_aleatoire,Plateau,Joueur,Colonne).         % Sinon, delegue a l'IA aleatoire.
 
+% IA minmax : explore les coups sur profondeurMinMax demi-coups et joue celui
+% qui maximise l'evaluation (au hasard parmi les meilleurs en cas d'egalite).
+choisirCoup(ia_minmax,Plateau,Joueur,Colonne) :-
+    profondeurMinMax(Profondeur),                             % Nombre de demi-coups a explorer.
+    ProfondeurRestante is Profondeur-1,                       % Le coup de l'IA compte pour un demi-coup.
+    changer(Joueur,Adversaire),                               % Apres le coup de l'IA, l'adversaire joue.
+    findall(Valeur-Coup,                                      % Pour chaque coup possible de l'IA :
+            ( coupAutorise(Plateau,Coup),                     % genere une colonne jouable,
+              jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),  % simule le coup,
+              minmax(NouveauPlateau,Joueur,Adversaire,
+                     ProfondeurRestante,Valeur) ),            % et evalue la suite de la partie.
+            CoupsEvalues),
+    max_member(Meilleure-_,CoupsEvalues),                     % Trouve la meilleure valeur.
+    findall(Coup,member(Meilleure-Coup,CoupsEvalues),
+            MeilleursCoups),                                  % Garde les coups qui l'atteignent
+    random_member(Colonne,MeilleursCoups),                    % et en choisit un au hasard.
+    format('Score minmax du coup joue : ~w~n',[Meilleure]).   % Affiche le score minmax du coup choisi.
+
+profondeurMinMax(5).                                          % L'IA minmax regarde 3 demi-coups devant elle.
+
+% minmax(Plateau,Joueur,Courant,Profondeur,Valeur) : Valeur de Plateau pour Joueur (l'IA),
+% sachant que Courant doit jouer et qu'il reste Profondeur demi-coups a explorer.
+minmax(Plateau,Joueur,_,Profondeur,Valeur) :-
+    gameover(Plateau,_), !,                                   % Partie finie (victoire, defaite, egalite) :
+    evaluation(Plateau,Joueur,Evaluation),                    % evalue la position finale,
+    Valeur is Evaluation+sign(Evaluation)*Profondeur.         % gagner tot et perdre tard valent mieux.
+minmax(Plateau,Joueur,_,0,Valeur) :- !,                       % Profondeur maximale atteinte :
+    evaluation(Plateau,Joueur,Valeur).                        % evalue la position avec l'heuristique.
+minmax(Plateau,Joueur,Courant,Profondeur,Valeur) :-
+    ProfondeurRestante is Profondeur-1,                       % Descend d'un demi-coup.
+    changer(Courant,Suivant),                                 % Determine qui jouera ensuite.
+    findall(ValeurCoup,                                       % Evalue chaque coup possible de Courant :
+            ( coupAutorise(Plateau,Coup),                     % genere une colonne jouable,
+              jouerCoup(Plateau,Coup,NouveauPlateau,Courant), % simule le coup,
+              minmax(NouveauPlateau,Joueur,Suivant,
+                     ProfondeurRestante,ValeurCoup) ),        % et evalue recursivement la suite.
+            Valeurs),
+    ( Courant == Joueur -> max_list(Valeurs,Valeur)           % Tour de l'IA : elle maximise.
+    ; min_list(Valeurs,Valeur)                                % Tour de l'adversaire : il minimise.
+    ).
+
 % --- Moteur de partie ---
 appliquer(AncienPlateau,NouveauPlateau) :-
     retract(plateau(AncienPlateau)),                          % Retire l'ancien plateau de la base dynamique.
@@ -167,10 +208,11 @@ jouer(Joueur,StratCourante,StratSuivante) :-
 choixJoueur(1,humain).                                        % Option 1 du menu : joueur humain.
 choixJoueur(2,ia_aleatoire).                                  % Option 2 du menu : IA aleatoire.
 choixJoueur(3,ia_gagnante).                                   % Option 3 du menu : IA aleatoire avec coup gagnant.
+choixJoueur(4,ia_minmax).                                     % Option 4 du menu : IA minmax profondeur 3.
 
 demanderJoueur(Joueur,Strategie) :-
     write('Joueur '), write(Joueur),                          % Indique le joueur a configurer (x ou o).
-    write(' (1=Humain, 2=IA aleatoire, 3=IA gagnante, ex: 1.) : '), % Affiche les choix disponibles.
+    write(' (1=Humain, 2=IA aleatoire, 3=IA gagnante, 4=IA minmax3, ex: 1.) : '), % Affiche les choix disponibles.
     read(Choix),                                              % Lit le numero saisi par l'utilisateur.
     ( Choix == end_of_file -> fail                            % Arrete proprement si l'entree est fermee.
     ; integer(Choix), choixJoueur(Choix,Strategie) -> true    % Valide que le numero correspond a une strategie.
@@ -183,6 +225,7 @@ go :-
     writeln('1. Humain'),                                     % Affiche l'option 1.
     writeln('2. IA aleatoire'),                               % Affiche l'option 2.
     writeln('3. IA aleatoire avec coup gagnant'),             % Affiche l'option 3.
+    writeln('4. IA minmax (profondeur 3)'),                   % Affiche l'option 4.
     nl,                                                       % Saute une ligne pour la lisibilite.
     demanderJoueur(x,StratX),                                 % Demande le type du joueur x (qui commence).
     demanderJoueur(o,StratO),                                 % Demande le type du joueur o.

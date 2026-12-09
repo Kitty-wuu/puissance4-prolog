@@ -4,7 +4,7 @@ Projet ALIA – 4IF, INSA Lyon.
 
 Première version du jeu Puissance 4, inspirée de la structure du corrigé du morpion.
 
-## Fonctionnalités actuelles (V0.2)
+## Fonctionnalités actuelles (V0.3)
 
 - Plateau de 6 lignes et 7 colonnes, affiché en mode texte.
 - Deux joueurs : `x` et `o` ; `e` représente une case vide.
@@ -14,7 +14,14 @@ Première version du jeu Puissance 4, inspirée de la structure du corrigé du m
   1. `Humain` (saisie de la colonne au clavier, suivie d'un point `.`, ex: `4.`)
   2. `IA aleatoire` (coup aléatoire parmi les colonnes autorisées)
   3. `IA aleatoire avec coup gagnant` (joue un coup gagnant s'il en existe un, sinon joue aléatoirement)
-- Lancement direct possible sans menu via `go(StratX, StratO).` (ex: `go(humain, ia_gagnante).`).
+  4. `IA minmax` (minmax de profondeur 3, voir ci-dessous)
+- Lancement direct possible sans menu via `go(StratX, StratO).` (ex: `go(humain, ia_minmax).`).
+
+## IA minmax
+
+- **Évaluation** (`evaluation/3`) : +10000 si le joueur a gagné, -10000 s'il a perdu, 0 en cas d'égalité, sinon une heuristique.
+- **Heuristique** (`heuristique/3`) : chaque case a un poids égal au nombre d'alignements de 4 qui la traversent (13 au centre, 3 dans les coins). Le score est la somme des poids des pions du joueur moins celle de l'adversaire.
+- **Recherche** : l'IA explore 3 demi-coups (son coup, la réponse adverse, son coup suivant) et joue le coup de meilleure valeur, au hasard parmi les ex æquo. Une victoire proche vaut un peu plus qu'une victoire lointaine, et une défaite lointaine un peu moins grave qu'une défaite proche.
 
 ## Exécution avec SWISH
 

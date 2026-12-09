@@ -270,3 +270,42 @@ testEvaluationSansGagnantEgaleHeuristique :-
     evaluation(Plateau,x,Valeur),
     heuristique(Plateau,x,Heuristique),
     Valeur =:= Heuristique.
+
+% --- IA minmax -------------------------------------------------
+
+testIAMinMaxJoueAutorise :-
+    plateauInitial(Plateau),
+    choisirCoup(ia_minmax,Plateau,x,Colonne),
+    coupAutorise(Plateau,Colonne).
+
+testIAMinMaxJoueCoupGagnant :-
+    plateauApres([1-x,2-x,3-x],Plateau),
+    choisirCoup(ia_minmax,Plateau,x,Colonne),
+    Colonne == 4.
+
+% o menace de gagner en colonne 4 : x doit bloquer.
+testIAMinMaxBloqueAdversaire :-
+    plateauApres([1-o,2-o,3-o,7-x],Plateau),
+    choisirCoup(ia_minmax,Plateau,x,Colonne),
+    Colonne == 4.
+
+% Une victoire trouvee plus tot (plus de profondeur restante) vaut plus.
+testMinMaxPrefereVictoireRapide :-
+    plateauApres([1-x,2-x,3-x,4-x],Plateau),
+    scoreVictoire(Victoire),
+    minmax(Plateau,x,o,2,ValeurTot),
+    minmax(Plateau,x,o,0,ValeurTard),
+    ValeurTot =:= Victoire+2,
+    ValeurTard =:= Victoire.
+
+testMinMaxDefaiteTardiveMoinsGrave :-
+    plateauApres([1-o,2-o,3-o,4-o],Plateau),
+    scoreVictoire(Victoire),
+    minmax(Plateau,x,x,2,ValeurTot),
+    minmax(Plateau,x,x,0,ValeurTard),
+    ValeurTot =:= -Victoire-2,
+    ValeurTard =:= -Victoire.
+
+testChoixJoueurMinMax :-
+    choixJoueur(4,Strategie),
+    Strategie == ia_minmax.
