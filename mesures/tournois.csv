@@ -1,4 +1,4 @@
-strategie1;strategie2;parties;victoires1;victoires2;nuls
+strategie1;strategie2;parties;victoires1;victoires2;egalites
 ab(simple,1);ab(simple,5);20;1;17;2
 ab(simple,2);ab(simple,5);20;1;15;4
 ab(simple,3);ab(simple,5);20;1;13;6
@@ -9,8 +9,7 @@ ab(simple,6);ab(simple,5);20;6;9;5
 ab(simple,7);ab(simple,5);20;10;7;3
 ab(tactique,3);ab(simple,3);20;10;10;0
 ab(tactique,4);ab(simple,4);20;11;8;1
-ab(tactique,4);aleatoire;20;20;0;0
 ab(tactique,5);ab(simple,5);20;11;6;3
-aleatoire (x commence toujours);aleatoire;1000;559;438;3
+aleatoire;aleatoire;1000;497;500;3
 gagnante;aleatoire;200;146;54;0
 mm(simple,5);ab(simple,5);10;3;5;2

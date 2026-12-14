@@ -7,7 +7,10 @@ Projet ALIA – 4IF, INSA Lyon.
 - Plateau de 6 lignes et 7 colonnes, affiché en mode texte.
 - Deux joueurs : `x` et `o` ; `-` représente une case vide.
 - Plateau stocké dans un terme `p(C1,...,C42,DernierCoup)` : les 42 cases rangées ligne par ligne (la case ligne L, colonne C est l'argument `(L-1)*7+C`, lue directement avec `arg/3`), plus la colonne du dernier coup joué (0 au début).
-- Détection de victoire autour du dernier coup : une partie s'arrête dès qu'un joueur aligne 4 pions, donc seul le dernier pion posé peut créer un alignement. `gagne/2` compte les pions alignés avec lui dans les 4 directions au lieu de parcourir tout le plateau.
+- Détection de victoire en deux versions, choisies par le fait `victoire/1` :
+  - `dernierPion` (par défaut) : une partie s'arrête dès qu'un joueur aligne 4 pions, donc seul le dernier pion posé peut créer un alignement. On compte les pions alignés avec lui dans les 4 directions ;
+  - `partout` (première version) : on cherche un alignement en partant de chaque pion du plateau.
+  Les deux donnent le même résultat ; seule la quantité de calcul change.
 - Vérification des colonnes disponibles et gestion de la gravité.
 - Détection des victoires horizontales, verticales et diagonales, ainsi que des matchs nuls.
 - Menu interactif au lancement (`go.`) permettant de choisir pour chaque joueur (`x` et `o`) :
@@ -49,17 +52,13 @@ Les tests utilisent `plunit` (bibliothèque de tests unitaires de SWI-Prolog) :
 swipl -g run_tests -t halt tests.pl
 ```
 
-5 tests : gravité, victoire dans les 4 directions, égalité, coup gagnant et blocage des IA, même valeur pour minmax et alphabeta.
+5 tests : gravité, victoire dans les 4 directions (avec les deux méthodes), égalité, coup gagnant et blocage des IA, même valeur pour minmax et alphabeta.
 
 ## Expériences
 
-`swipl puissance4.pl experiences.pl`, puis par exemple `inferences(alphabeta,simple,5,Valeur,Inferences).` (nombre d'appels de prédicats d'une recherche) ou `tournoi(ab(tactique,4),ab(simple,4),20,V1,V2,Nuls).` (stratégies : `aleatoire`, `gagnante`, `mm(Heuristique,Profondeur)`, `ab(Heuristique,Profondeur)`).
+`swipl puissance4.pl experiences.pl`, puis :
 
-Le fichier autonome `experiments/comparaison_heuristiques.pl` conserve les trois heuristiques essayées : H1 (poids des cases), H2 (alignements) et H3 (alignements et gravité, celle retenue). Le charger seul, sans le programme principal. Les commandes suivantes équilibrent les premiers joueurs (2*N parties) :
+- `inferences(Strategie, Methode, Inferences).` : nombre d'inférences (appels de prédicats) pour que la stratégie choisisse son premier coup sur le plateau vide, avec la méthode de victoire `partout` ou `dernierPion`. Exemple : `inferences(mm(simple,5), partout, I).`
+- `tournoi(S1, S2, N).` : N parties entre deux stratégies, chacune commence N/2 fois ; affiche les victoires de S1, les égalités et les victoires de S2. Graine aléatoire fixe : le même tournoi donne toujours le même résultat. Exemple : `tournoi(ab(tactique,4), ab(simple,4), 20).`
 
-```prolog
-tournoi(position,alignement,5,2,H1,H2,Eg).
-tournoi(alignement,tactique,5,2,H2,H3,Eg).
-```
-
-Premiers résultats obtenus sur SWISH : H1 contre H2, profondeur 2 : 3 victoires H1 et 9 H2 sur 12 parties ; profondeur 3 : 6 victoires chacun sur 12 parties. H2 contre H3, profondeur 2 : 0 victoire H2, 1 victoire H3 et 1 nul sur 2 parties. Ces échantillons sont trop petits pour conclure à une supériorité générale de H3.
+Stratégies : `aleatoire`, `gagnante`, `mm(Heuristique,Profondeur)` (minmax), `ab(Heuristique,Profondeur)` (alphabeta), avec `Heuristique` = `simple` ou `tactique`.

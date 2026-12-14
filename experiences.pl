@@ -1,50 +1,43 @@
-% Experiences sur les IA : cout de la recherche et tournois entre IA.
+% Experiences sur les IA : cout d'un coup (inferences) et tournois entre IA.
 % Lancement : swipl puissance4.pl experiences.pl
 %
+% Strategies : aleatoire, gagnante, mm(Heuristique,Profondeur) (minmax),
+%              ab(Heuristique,Profondeur) (alphabeta), avec Heuristique = simple ou tactique.
+% Methode de victoire : partout (premiere version) ou dernierPion (version actuelle).
+%
 % Exemples de requetes :
-%   ?- inferences(minmax,simple,5,Valeur,Inferences).
-%   ?- inferences(alphabeta,tactique,5,Valeur,Inferences).
-%   ?- tournoi(ab(tactique,4),ab(simple,4),20,Victoires1,Victoires2,Nuls).
+%   ?- inferences(mm(simple,5),dernierPion,Inferences).
+%   ?- inferences(mm(simple,5),partout,Inferences).
+%   ?- tournoi(ab(tactique,4),ab(simple,4),20).
 
-% --- 1. Cout d'une recherche : minmax contre alphabeta ---
-% Une inference = un appel de predicat. SWI-Prolog les compte : on lit le compteur
-% avant et apres la recherche. Ce nombre ne depend pas de la vitesse de la machine.
-% Recherche depuis le plateau vide, pour x ; les deux algorithmes doivent trouver la meme Valeur.
-% Heuristique = simple ou tactique.
-inferences(Algo,Heuristique,Profondeur,Valeur,Inferences) :-
-    plateauInitial(Plateau),
-    statistics(inferences,Avant),
-    valeur(Algo,Heuristique,Plateau,x,x,Profondeur,Valeur),   % valeur/7 est defini dans puissance4.pl.
-    statistics(inferences,Apres),
-    Inferences is Apres-Avant.
-
-% --- 2. Partie sans affichage entre deux strategies ---
-% Strategies : aleatoire, gagnante, mm(H,P) (minmax, heuristique H, profondeur P),
-% ab(H,P) (alphabeta, heuristique H, profondeur P), avec H = simple ou tactique.
+% --- Jouer un coup avec une strategie ---
 coupStrategie(aleatoire,Plateau,Joueur,Colonne) :- choisirCoup(ia_aleatoire,Plateau,Joueur,Colonne).
 coupStrategie(gagnante,Plateau,Joueur,Colonne)  :- choisirCoup(ia_gagnante,Plateau,Joueur,Colonne).
 coupStrategie(mm(Heuristique,P),Plateau,Joueur,Colonne) :-
     retractall(profondeurMinMax(_)), assertz(profondeurMinMax(P)), % Regle la profondeur de cette IA.
-    with_output_to(string(_),meilleurCoup(minmax,Heuristique,Plateau,Joueur,Colonne)).
+    meilleurCoup(minmax,Heuristique,Plateau,Joueur,Colonne).
 coupStrategie(ab(Heuristique,P),Plateau,Joueur,Colonne) :-
     retractall(profondeurAlphaBeta(_)), assertz(profondeurAlphaBeta(P)),
-    with_output_to(string(_),meilleurCoup(alphabeta,Heuristique,Plateau,Joueur,Colonne)).
+    meilleurCoup(alphabeta,Heuristique,Plateau,Joueur,Colonne).
 
-% partie(StratX,StratO,Resultat) : x commence ; Resultat = x, o ou egalite.
-partie(StratX,StratO,Resultat) :-
+% --- 1. Cout d'un coup ---
+% Nombre d'inferences (appels de predicats, comptes par SWI-Prolog) pour que Strategie
+% choisisse son premier coup sur le plateau vide, avec la methode de victoire Methode.
+% Ce nombre ne depend pas de la vitesse de la machine.
+inferences(Strategie,Methode,Inferences) :-
+    retractall(victoire(_)), assertz(victoire(Methode)),      % Choisit la methode de victoire.
     plateauInitial(Plateau),
-    boucle(Plateau,x,StratX,StratO,Resultat).
+    statistics(inferences,Avant),
+    with_output_to(string(_),coupStrategie(Strategie,Plateau,x,_)), % Sans affichage.
+    statistics(inferences,Apres),
+    Inferences is Apres-Avant,
+    retractall(victoire(_)), assertz(victoire(dernierPion)).  % Remet la methode par defaut.
 
-boucle(Plateau,_,_,_,Resultat) :-
-    gameover(Plateau,Resultat), !.
-boucle(Plateau,Joueur,StratCourante,StratSuivante,Resultat) :-
-    with_output_to(string(_),coupStrategie(StratCourante,Plateau,Joueur,Colonne)), % Sans affichage.
-    jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),
-    changer(Joueur,Adversaire),
-    boucle(NouveauPlateau,Adversaire,StratSuivante,StratCourante,Resultat).
-
-% --- 3. Tournoi : N parties, chaque strategie commence la moitie des parties ---
-tournoi(S1,S2,N,Victoires1,Victoires2,Nuls) :-
+% --- 2. Tournoi : N parties entre deux strategies ---
+% S1 commence la moitie des parties, S2 l'autre moitie. Graine aleatoire fixe :
+% le meme tournoi donne toujours le meme resultat.
+tournoi(S1,S2,N) :-
+    set_random(seed(42)),
     Moitie is N // 2,
     findall(R,(between(1,Moitie,_),partie(S1,S2,R)),A),       % S1 joue x (commence).
     findall(R,(between(1,Moitie,_),partie(S2,S1,R)),B),       % S1 joue o.
@@ -52,6 +45,23 @@ tournoi(S1,S2,N,Victoires1,Victoires2,Nuls) :-
     compter(x,B,XB), compter(o,B,OB),
     Victoires1 is XA+OB,                                      % S1 gagne avec x ou avec o.
     Victoires2 is OA+XB,
-    Nuls is 2*Moitie-Victoires1-Victoires2.
+    Nuls is 2*Moitie-Victoires1-Victoires2,
+    format('~w : ~w victoires~n',[S1,Victoires1]),
+    format('Egalites : ~w~n',[Nuls]),
+    format('~w : ~w victoires~n',[S2,Victoires2]).
+
+% partie(StratX,StratO,Resultat) : une partie sans affichage, x commence ;
+% Resultat = x, o ou egalite.
+partie(StratX,StratO,Resultat) :-
+    plateauInitial(Plateau),
+    boucle(Plateau,x,StratX,StratO,Resultat).
+
+boucle(Plateau,_,_,_,Resultat) :-
+    gameover(Plateau,Resultat), !.
+boucle(Plateau,Joueur,StratCourante,StratSuivante,Resultat) :-
+    with_output_to(string(_),coupStrategie(StratCourante,Plateau,Joueur,Colonne)),
+    jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),
+    changer(Joueur,Adversaire),
+    boucle(NouveauPlateau,Adversaire,StratSuivante,StratCourante,Resultat).
 
 compter(X,Liste,Nombre) :- include(==(X),Liste,Trouves), length(Trouves,Nombre).

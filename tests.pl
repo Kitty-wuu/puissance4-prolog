@@ -20,13 +20,17 @@ test(gravite) :-
     plateauApres([1-x,1-o,1-x,1-o,1-x,1-o],Plein),
     \+ coupAutorise(Plein,1).                                 % 6 pions : la colonne 1 est pleine.
 
-% 2. Victoire dans les 4 directions, et pas de victoire avec seulement 3 pions.
+% 2. Victoire dans les 4 directions, et pas de victoire avec seulement 3 pions,
+% avec les deux methodes de detection (premiere version et version actuelle).
 test(victoire) :-
-    plateauApres([1-x,2-x,3-x,4-x],Horizontale),      gagne(Horizontale,x),
-    plateauApres([5-o,5-o,5-o,5-o],Verticale),        gagne(Verticale,o),
-    plateauApres([1-x,2-o,2-x,3-o,3-o,3-x,4-o,4-o,4-o,4-x],Diagonale), gagne(Diagonale,x),
-    plateauApres([7-x,6-o,6-x,5-o,5-o,5-x,4-o,4-o,4-o,4-x],Diagonale2), gagne(Diagonale2,x),
-    plateauApres([1-x,2-x,3-x],Trois),                \+ gagne(Trois,_).
+    forall(member(Methode,[partout,dernierPion]),
+           ( retractall(victoire(_)), assertz(victoire(Methode)),
+             plateauApres([1-x,2-x,3-x,4-x],Horizontale),      gagne(Horizontale,x),
+             plateauApres([5-o,5-o,5-o,5-o],Verticale),        gagne(Verticale,o),
+             plateauApres([1-x,2-o,2-x,3-o,3-o,3-x,4-o,4-o,4-o,4-x],Diagonale), gagne(Diagonale,x),
+             plateauApres([7-x,6-o,6-x,5-o,5-o,5-x,4-o,4-o,4-o,4-x],Diagonale2), gagne(Diagonale2,x),
+             plateauApres([1-x,2-x,3-x],Trois),                \+ gagne(Trois,_) )),
+    retractall(victoire(_)), assertz(victoire(dernierPion)). % Remet la methode par defaut.
 
 % 3. Plateau plein sans alignement : egalite.
 test(egalite) :-

@@ -4,6 +4,7 @@
 :- dynamic plateau/1.                                         % Autorise la modification dynamique du plateau courant.
 :- dynamic profondeurMinMax/1.                                % Profondeurs modifiables (utile pour les experiences).
 :- dynamic profondeurAlphaBeta/1.
+:- dynamic victoire/1.                                        % Methode de detection de victoire (modifiable).
 :- discontiguous choisirCoup/4.                               % Les clauses de choisirCoup/4 sont reparties dans le fichier.
 :- discontiguous heuristique/4.                               % Chaque heuristique est definie pres de ses predicats.
 
@@ -70,9 +71,31 @@ direction(1,0).                                               % Direction vertic
 direction(1,1).                                               % Diagonale descendante vers la droite.
 direction(1,-1).                                              % Diagonale descendante vers la gauche.
 
-% Une partie s'arrete des qu'un joueur aligne 4 pions : un alignement ne peut donc
-% venir que du dernier pion joue. On ne regarde que les cases autour de lui.
+% Deux versions de la detection de victoire, choisies par victoire/1 :
+%   partout     : premiere version, on cherche un alignement en partant de chaque pion ;
+%   dernierPion : version actuelle, on ne regarde qu'autour du dernier pion joue.
+% Les deux donnent le meme resultat ; seule la quantite de calcul change.
+victoire(dernierPion).                                        % Methode utilisee par defaut.
+
 gagne(Plateau,Joueur) :-
+    victoire(Methode),                                        % Methode choisie,
+    gagne(Methode,Plateau,Joueur).                            % puis la version correspondante.
+
+% Premiere version : pour chaque pion du plateau et chaque direction,
+% on verifie si les 3 cases suivantes sont aussi au joueur.
+gagne(partout,Plateau,Joueur) :-
+    member(Joueur,[x,o]),                                     % Teste pour x puis pour o.
+    case(Plateau,NumLigne,Colonne,Joueur),                    % Trouve une case contenant le pion du joueur.
+    direction(DeltaLigne,DeltaColonne),                       % Essaie une des quatre directions.
+    forall(between(1,3,Pas),                                  % Verifie les 3 cases suivantes dans cette direction :
+           ( LigneSuivante is NumLigne+Pas*DeltaLigne,
+             ColonneSuivante is Colonne+Pas*DeltaColonne,
+             case(Plateau,LigneSuivante,ColonneSuivante,Joueur) )),
+    !.                                                        % Coupe des qu'un alignement de 4 est trouve.
+
+% Version actuelle : une partie s'arrete des qu'un joueur aligne 4 pions, un alignement
+% ne peut donc venir que du dernier pion joue. On ne regarde que les cases autour de lui.
+gagne(dernierPion,Plateau,Joueur) :-
     dernierCoup(Plateau,Colonne),                             % Colonne du dernier coup.
     member(NumLigne,[1,2,3,4,5,6]),                           % Cherche du haut vers le bas
     case(Plateau,NumLigne,Colonne,Pion), Pion \== (-), !,     % le pion le plus haut de la colonne (le dernier pose).
