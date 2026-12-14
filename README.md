@@ -2,8 +2,6 @@
 
 Projet ALIA – 4IF, INSA Lyon.
 
-Première version du jeu Puissance 4, inspirée de la structure du corrigé du morpion.
-
 ## Fonctionnalités actuelles
 
 - Plateau de 6 lignes et 7 colonnes, affiché en mode texte.
@@ -17,43 +15,28 @@ Première version du jeu Puissance 4, inspirée de la structure du corrigé du m
   2. `IA aleatoire` (coup aléatoire parmi les colonnes autorisées)
   3. `IA aleatoire avec coup gagnant` (joue un coup gagnant s'il en existe un, sinon joue aléatoirement)
   4. `IA minmax` (minmax de profondeur 5, voir ci-dessous)
-  5. `IA alphabeta` (même résultat que minmax, mais avec élagage alpha-bêta : plus rapide)
+  5. `IA alphabeta` (minmax avec élagage alpha-bêta, de profondeur 7)
 - Saisies protégées par `throw/catch` : `lireEntier/1` lève l'exception `saisie_invalide` si on ne tape pas un entier ; elle est rattrapée par `catch`, un message s'affiche et la saisie est redemandée (de même pour une colonne pleine ou un numéro de menu inconnu).
 - Lancement direct possible sans menu via `go(StratX, StratO).` (ex: `go(humain, ia_minmax).`).
 
 ## IA minmax
 
-- **Évaluation** (`evaluation/3`) : +10000 si le joueur a gagné, -10000 s'il a perdu, 0 en cas d'égalité, sinon une heuristique.
-- **Heuristique** (`heuristique/3`) : chaque case a un poids égal au nombre d'alignements de 4 qui la traversent (13 au centre, 3 dans les coins). Le score est la somme des poids des pions du joueur moins celle de l'adversaire.
+- **Évaluation** (`evaluation/3`) : +10000 si le joueur a gagné, -10000 s'il a perdu, 0 en cas d'égalité, sinon l'heuristique tactique.
+- **Heuristique tactique** (`heuristique/3`) : les 69 alignements de quatre cases possibles sont évalués du point de vue du joueur. Un alignement qui contient des pions des deux joueurs vaut 0. Un alignement qui ne contient que ses pions et des cases vides vaut 1, 10 ou 100 selon qu'il contient un, deux ou trois pions. Pour trois pions, la valeur est réduite à 25 si la case manquante ne peut pas encore être jouée (gravité). Les alignements adverses comptent avec le signe opposé. L'heuristique vaut donc au plus 69 × 100 = 6900, moins qu'une victoire.
 - **Recherche** : l'IA explore 5 demi-coups (`profondeurMinMax(5)`) et joue le coup de meilleure valeur, au hasard parmi les ex æquo. Une victoire proche vaut un peu plus qu'une victoire lointaine, et une défaite lointaine un peu moins grave qu'une défaite proche.
 
 ## IA alphabeta
 
-- Même évaluation et même profondeur que minmax, donc **même valeur trouvée** (vérifié par le test `alphaBetaMemeValeurQueMinMax`).
+- Même évaluation que minmax : à profondeur égale, **même valeur trouvée** (vérifié par le test `alphaBetaMemeValeurQueMinMax`).
 - On transporte deux bornes : `Alpha` (ce que l'IA est déjà sûre d'obtenir) et `Beta` (ce que l'adversaire est déjà sûr d'obtenir). Dès que `Alpha >= Beta` dans un nœud, les coups restants de ce nœud ne peuvent plus changer la décision : on les coupe.
 - Les colonnes sont essayées du centre vers les bords (`[4,3,5,2,6,1,7]`) pour que les bons coups arrivent tôt et provoquent plus de coupures.
+- Grâce aux coupures, alphabeta explore 7 demi-coups (`profondeurAlphaBeta(7)`) au lieu de 5, pour un temps de calcul comparable.
 
-## Exécution avec SWISH
+## Utilisation
 
-1. Ouvrir [SWISH](https://swish.swi-prolog.org/).
-2. Copier le contenu de `puissance4.pl` dans la zone Program.
-3. Saisir la requête suivante dans la zone Query, puis cliquer sur Run :
+Sur [SWISH](https://swish.swi-prolog.org/), copier `puissance4.pl` dans Program, puis exécuter `go.`. Pour une partie directe : `go(humain,ia_minmax).` ou `go(ia_aleatoire,ia_alphabeta).`
 
-```prolog
-go.
-```
-
-Le programme affiche le plateau à chaque tour et le résultat à la fin de la partie.
-
-## Exécution en local
-
-Avec SWI-Prolog installé, ouvrir un terminal dans le dossier du projet :
-
-```bash
-swipl -s puissance4.pl
-```
-
-Puis saisir `go.` dans la console Prolog.
+En local : `swipl -s puissance4.pl`, puis `go.`.
 
 ## Tests
 
@@ -68,3 +51,12 @@ swipl -g run_tests -t halt tests.pl
 ## Expériences
 
 `swipl puissance4.pl experiences.pl`, puis par exemple `inferences(alphabeta,5,Valeur,Inferences).` (nombre d'appels de prédicats d'une recherche) ou `tournoi(ab(5),aleatoire,20,V1,V2,Nuls).`
+
+Le fichier autonome `experiments/comparaison_heuristiques.pl` conserve les trois heuristiques essayées : H1 (poids des cases), H2 (alignements) et H3 (alignements et gravité, celle retenue). Le charger seul, sans le programme principal. Les commandes suivantes équilibrent les premiers joueurs (2*N parties) :
+
+```prolog
+tournoi(position,alignement,5,2,H1,H2,Eg).
+tournoi(alignement,tactique,5,2,H2,H3,Eg).
+```
+
+Premiers résultats obtenus sur SWISH : H1 contre H2, profondeur 2 : 3 victoires H1 et 9 H2 sur 12 parties ; profondeur 3 : 6 victoires chacun sur 12 parties. H2 contre H3, profondeur 2 : 0 victoire H2, 1 victoire H3 et 1 nul sur 2 parties. Ces échantillons sont trop petits pour conclure à une supériorité générale de H3.

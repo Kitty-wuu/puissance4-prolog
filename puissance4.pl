@@ -2,7 +2,8 @@
 % IA minmax et IA alphabeta.
 :- use_module(library(random)).                               % Charge random_member/2 pour les choix aleatoires.
 :- dynamic plateau/1.                                         % Autorise la modification dynamique du plateau courant.
-:- dynamic profondeurMinMax/1.                                % Profondeur modifiable (utile pour les experiences).
+:- dynamic profondeurMinMax/1.                                % Profondeurs modifiables (utile pour les experiences).
+:- dynamic profondeurAlphaBeta/1.
 :- discontiguous choisirCoup/4.                               % Les clauses de choisirCoup/4 sont reparties dans le fichier.
 
 % --- Plateau (6 lignes x 7 colonnes, du haut vers le bas) ---
@@ -94,42 +95,75 @@ pionsAlignes(Plateau,NumLigne,Colonne,DeltaLigne,DeltaColonne,Joueur,Nombre) :-
 gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant. % Si un joueur gagne, renvoie ce joueur.
 gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).      % Sinon, si aucune colonne n'est libre, egalite.
 
-% --- Heuristique : matrice de poids des cases ---
-% Le poids d'une case est le nombre d'alignements de 4 qui la traversent :
-% une case centrale participe a plus d'alignements qu'une case du bord.
-matricePoids([[3,4, 5, 7, 5,4,3],                             % Ligne 1 (haut du plateau).
-              [4,6, 8,10, 8,6,4],                             % Ligne 2.
-              [5,8,11,13,11,8,5],                             % Ligne 3.
-              [5,8,11,13,11,8,5],                             % Ligne 4.
-              [4,6, 8,10, 8,6,4],                             % Ligne 5.
-              [3,4, 5, 7, 5,4,3]]).                           % Ligne 6 (bas du plateau).
+% --- Heuristique tactique : alignements et gravite ---
+% On regarde les 69 alignements de 4 cases possibles sur le plateau.
+% Un alignement compte s'il ne contient que les pions d'un seul joueur :
+% 1, 10 ou 100 points pour 1, 2 ou 3 pions (positif pour Joueur, negatif pour l'adversaire).
+% Les extremites suffisent pour verifier qu'un alignement tient dans le plateau.
+alignementPossible(L,C,DL,DC) :-
+    between(1,6,L), between(1,7,C), direction(DL,DC),        % Case de depart et direction,
+    LF is L+3*DL, CF is C+3*DC,                               % case d'arrivee (3 pas plus loin)
+    between(1,6,LF), between(1,7,CF).                         % qui doit etre dans le plateau.
 
-poids(NumLigne,Colonne,Poids) :-
-    matricePoids(Matrice),                                    % Recupere la matrice des poids.
-    nth1(NumLigne,Matrice,Ligne),                             % Recupere la ligne NumLigne de la matrice.
-    nth1(Colonne,Ligne,Poids).                                % Recupere le poids de la case Colonne.
+% Liste des 4 cases de l'alignement.
+contenuAlignement(Plateau,L,C,DL,DC,Contenu) :-
+    findall(Pion,
+        (between(0,3,I), LI is L+I*DL, CI is C+I*DC,
+         case(Plateau,LI,CI,Pion)), Contenu).
 
-% Somme des poids des cases occupees par Joueur.
-scorePoids(Plateau,Joueur,Score) :-
-    findall(Poids,(case(Plateau,NumLigne,Colonne,Joueur),     % Parcourt les cases du joueur
-                   poids(NumLigne,Colonne,Poids)),ListePoids),% et collecte le poids de chacune.
-    sum_list(ListePoids,Score).                               % Additionne tous ces poids.
+poidsAlignement(0,0).
+poidsAlignement(1,1).
+poidsAlignement(2,10).
+poidsAlignement(3,100).
+poidsAlignement(4,0).                                         % Les victoires sont traitees par evaluation/3.
 
-% Heuristique : score de Joueur moins score de son adversaire (> 0 = avantage Joueur).
+compterPions(Contenu,Joueur,Nombre) :-
+    findall(Joueur,member(Joueur,Contenu),Pions),
+    length(Pions,Nombre).
+
+% Score d'un alignement pour Joueur : 0 s'il contient des pions des deux joueurs.
+scoreAlignement(Contenu,Joueur,Score) :-
+    changer(Joueur,Adversaire),
+    compterPions(Contenu,Joueur,N1),
+    compterPions(Contenu,Adversaire,N2),
+    ( N1 =:= 0 -> poidsAlignement(N2,Poids), Score is -Poids  % Seulement l'adversaire : negatif.
+    ; N2 =:= 0 -> poidsAlignement(N1,Score)                   % Seulement Joueur : positif.
+    ; Score = 0 ).                                            % Les deux : alignement bloque.
+
+% Prise en compte de la gravite : une case vide est jouable si elle est en bas ou soutenue.
+caseJouable(Plateau,L,C) :-
+    case(Plateau,L,C,-),
+    ( L =:= 6 -> true
+    ; Dessous is L+1,
+      case(Plateau,Dessous,C,Pion), Pion \== (-) ).
+
+% Une menace de 3 pions dont la case manquante n'est pas encore jouable vaut un quart.
+scoreAlignementTactique(Plateau,L,C,DL,DC,Joueur,Score) :-
+    contenuAlignement(Plateau,L,C,DL,DC,Contenu),
+    scoreAlignement(Contenu,Joueur,Base),
+    ( abs(Base) =:= 100 ->
+        nth0(I,Contenu,-),                                    % Position de la case manquante.
+        LV is L+I*DL, CV is C+I*DC,
+        ( caseJouable(Plateau,LV,CV) -> Score = Base
+        ; Score is Base // 4 )
+    ; Score = Base ).
+
+% Heuristique : somme des scores des 69 alignements (> 0 = avantage Joueur).
 heuristique(Plateau,Joueur,Valeur) :-
-    changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
-    scorePoids(Plateau,Joueur,ScoreJoueur),                   % Score des pions de Joueur.
-    scorePoids(Plateau,Adversaire,ScoreAdversaire),           % Score des pions de l'adversaire.
-    Valeur is ScoreJoueur-ScoreAdversaire.                    % Difference des deux scores.
+    findall(Score,
+        (alignementPossible(L,C,DL,DC),
+         scoreAlignementTactique(Plateau,L,C,DL,DC,Joueur,Score)),
+        Scores),
+    sum_list(Scores,Valeur).
 
-% Evaluation : 10000 si Joueur a gagne, -10000 s'il a perdu (la somme de la matrice
-% ne vaut que 276), 0 en cas d'egalite (plateau plein), sinon heuristique.
+% Evaluation : 10000 si Joueur a gagne, -10000 s'il a perdu (l'heuristique vaut au plus
+% 69 x 100 = 6900), 0 en cas d'egalite (plateau plein), sinon heuristique.
 evaluation(Plateau,Joueur,Valeur) :-
     changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
     ( gagne(Plateau,Joueur) -> Valeur = 10000                 % Joueur a gagne : score enorme positif.
     ; gagne(Plateau,Adversaire) -> Valeur = -10000            % Joueur a perdu : score enorme negatif.
     ; \+ coupAutorise(Plateau,_) -> Valeur = 0                % Plateau plein sans gagnant : egalite.
-    ; heuristique(Plateau,Joueur,Valeur)                      % Sinon : evaluation par la matrice de poids.
+    ; heuristique(Plateau,Joueur,Valeur)                      % Sinon : heuristique tactique.
     ).
 
 % --- Joueur humain : saisie protegee par throw/catch ---
@@ -162,7 +196,11 @@ choisirCoup(ia_gagnante,Plateau,Joueur,Colonne) :-
     choisirCoup(ia_aleatoire,Plateau,Joueur,Colonne).         % Sinon, delegue a l'IA aleatoire.
 
 % --- IA minmax et alphabeta ---
-profondeurMinMax(5).                                          % MinMax et AlphaBeta regardent 5 demi-coups devant eux.
+profondeurMinMax(5).                                          % MinMax regarde 5 demi-coups devant lui.
+profondeurAlphaBeta(7).                                       % AlphaBeta coupe des branches : il peut regarder 7 demi-coups
+                                                              % pour un temps de calcul comparable.
+profondeur(minmax,Profondeur) :- profondeurMinMax(Profondeur).
+profondeur(alphabeta,Profondeur) :- profondeurAlphaBeta(Profondeur).
 
 % Les deux IA choisissent leur coup de la meme facon : elles evaluent chaque coup
 % possible avec leur algorithme et jouent le meilleur (au hasard parmi les ex aequo).
@@ -172,7 +210,7 @@ choisirCoup(ia_alphabeta,Plateau,Joueur,Colonne) :-
     meilleurCoup(alphabeta,Plateau,Joueur,Colonne).
 
 meilleurCoup(Algo,Plateau,Joueur,Colonne) :-
-    profondeurMinMax(Profondeur),                             % Nombre de demi-coups a explorer.
+    profondeur(Algo,Profondeur),                              % Nombre de demi-coups a explorer.
     ProfondeurRestante is Profondeur-1,                       % Le coup de l'IA compte pour un demi-coup.
     changer(Joueur,Adversaire),                               % Apres le coup de l'IA, l'adversaire joue.
     findall(Valeur-Coup,                                      % Pour chaque coup possible de l'IA :
@@ -295,9 +333,10 @@ go :-
     writeln('1. Humain'),
     writeln('2. IA aleatoire'),
     writeln('3. IA aleatoire avec coup gagnant'),
-    profondeurMinMax(Profondeur),
-    format('4. IA minmax (profondeur ~w)~n',[Profondeur]),    % Affiche la vraie profondeur.
-    format('5. IA alphabeta (profondeur ~w)~n~n',[Profondeur]),
+    profondeurMinMax(ProfondeurMinMax),
+    profondeurAlphaBeta(ProfondeurAlphaBeta),
+    format('4. IA minmax (profondeur ~w)~n',[ProfondeurMinMax]),   % Affiche les vraies profondeurs.
+    format('5. IA alphabeta (profondeur ~w)~n~n',[ProfondeurAlphaBeta]),
     demanderJoueur(x,StratX),                                 % Demande le type du joueur x (qui commence).
     demanderJoueur(o,StratO),                                 % Demande le type du joueur o.
     go(StratX,StratO).                                        % Demarre la partie avec ces deux choix.

@@ -25,7 +25,7 @@ coupStrategie(mm(P),Plateau,Joueur,Colonne) :-
     retractall(profondeurMinMax(_)), assertz(profondeurMinMax(P)), % Regle la profondeur de cette IA.
     choisirCoup(ia_minmax,Plateau,Joueur,Colonne).
 coupStrategie(ab(P),Plateau,Joueur,Colonne) :-
-    retractall(profondeurMinMax(_)), assertz(profondeurMinMax(P)),
+    retractall(profondeurAlphaBeta(_)), assertz(profondeurAlphaBeta(P)),
     choisirCoup(ia_alphabeta,Plateau,Joueur,Colonne).
 
 % partie(StratX,StratO,Resultat) : x commence ; Resultat = x, o ou egalite.
