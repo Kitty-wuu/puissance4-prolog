@@ -46,18 +46,20 @@ test(egalite) :-
 % 4. Les IA jouent le coup gagnant quand il existe, et minmax/alphabeta bloquent l'adversaire.
 test(iaCoupGagnantEtBlocage) :-
     plateauApres([1-x,1-o,2-x,2-o,3-x,3-o],Plateau),          % x (puis o) menace en colonne 4.
-    forall(member(IA,[ia_gagnante,ia_minmax,ia_alphabeta]),
+    forall(member(IA,[ia_gagnante,ia_minmax_simple,ia_alphabeta_simple,ia_alphabeta_tactique]),
            ( with_output_to(string(_),choisirCoup(IA,Plateau,x,Colonne)), Colonne == 4 )),
     plateauApres([1-o,7-x,2-o,7-x,3-o],Menace),               % o menace en colonne 4, x doit bloquer.
-    forall(member(IA,[ia_minmax,ia_alphabeta]),
+    forall(member(IA,[ia_minmax_simple,ia_alphabeta_simple,ia_alphabeta_tactique]),
            ( with_output_to(string(_),choisirCoup(IA,Menace,x,Colonne)), Colonne == 4 )).
 
-% 5. AlphaBeta trouve exactement la meme valeur que minmax (elle coupe seulement des branches inutiles).
+% 5. AlphaBeta trouve exactement la meme valeur que minmax (elle coupe seulement des branches inutiles),
+% avec les deux heuristiques.
 test(alphaBetaMemeValeurQueMinMax) :-
-    forall(member(Coups,[[],[4-x],[4-x,4-o,3-x],[4-x,3-o,5-x,2-o]]),
+    forall(( member(Heuristique,[simple,tactique]),
+             member(Coups,[[],[4-x],[4-x,4-o,3-x],[4-x,3-o,5-x,2-o]]) ),
            ( plateauApres(Coups,Plateau),
-             minmax(Plateau,x,o,4,ValeurMinMax),
-             alphabeta(Plateau,x,o,4,-1000000,1000000,ValeurAlphaBeta),
+             minmax(Heuristique,Plateau,x,o,4,ValeurMinMax),
+             alphabeta(Heuristique,Plateau,x,o,4,-1000000,1000000,ValeurAlphaBeta),
              ValeurMinMax == ValeurAlphaBeta )).
 
 :- end_tests(puissance4).

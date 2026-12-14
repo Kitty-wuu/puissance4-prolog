@@ -1,10 +1,11 @@
 % Puissance 4 - menu, joueur humain, IA aleatoire, IA avec coup gagnant,
-% IA minmax et IA alphabeta.
+% IA minmax et IA alphabeta, chacune avec l'heuristique simple ou tactique.
 :- use_module(library(random)).                               % Charge random_member/2 pour les choix aleatoires.
 :- dynamic plateau/1.                                         % Autorise la modification dynamique du plateau courant.
 :- dynamic profondeurMinMax/1.                                % Profondeurs modifiables (utile pour les experiences).
 :- dynamic profondeurAlphaBeta/1.
 :- discontiguous choisirCoup/4.                               % Les clauses de choisirCoup/4 sont reparties dans le fichier.
+:- discontiguous heuristique/4.                               % Chaque heuristique est definie pres de ses predicats.
 
 % --- Plateau (6 lignes x 7 colonnes, du haut vers le bas) ---
 % - = case vide, x et o = pions des deux joueurs.
@@ -95,7 +96,35 @@ pionsAlignes(Plateau,NumLigne,Colonne,DeltaLigne,DeltaColonne,Joueur,Nombre) :-
 gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant. % Si un joueur gagne, renvoie ce joueur.
 gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).      % Sinon, si aucune colonne n'est libre, egalite.
 
-% --- Heuristique tactique : alignements et gravite ---
+% --- Heuristique simple : matrice de poids des cases (premiere version) ---
+% Le poids d'une case est le nombre d'alignements de 4 qui la traversent :
+% une case centrale participe a plus d'alignements qu'une case du bord.
+matricePoids([[3,4, 5, 7, 5,4,3],                             % Ligne 1 (haut du plateau).
+              [4,6, 8,10, 8,6,4],                             % Ligne 2.
+              [5,8,11,13,11,8,5],                             % Ligne 3.
+              [5,8,11,13,11,8,5],                             % Ligne 4.
+              [4,6, 8,10, 8,6,4],                             % Ligne 5.
+              [3,4, 5, 7, 5,4,3]]).                           % Ligne 6 (bas du plateau).
+
+poids(NumLigne,Colonne,Poids) :-
+    matricePoids(Matrice),                                    % Recupere la matrice des poids.
+    nth1(NumLigne,Matrice,Ligne),                             % Recupere la ligne NumLigne de la matrice.
+    nth1(Colonne,Ligne,Poids).                                % Recupere le poids de la case Colonne.
+
+% Somme des poids des cases occupees par Joueur.
+scorePoids(Plateau,Joueur,Score) :-
+    findall(Poids,(case(Plateau,NumLigne,Colonne,Joueur),     % Parcourt les cases du joueur
+                   poids(NumLigne,Colonne,Poids)),ListePoids),% et collecte le poids de chacune.
+    sum_list(ListePoids,Score).                               % Additionne tous ces poids.
+
+% Heuristique simple : score de Joueur moins score de son adversaire (> 0 = avantage Joueur).
+heuristique(simple,Plateau,Joueur,Valeur) :-
+    changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
+    scorePoids(Plateau,Joueur,ScoreJoueur),                   % Score des pions de Joueur.
+    scorePoids(Plateau,Adversaire,ScoreAdversaire),           % Score des pions de l'adversaire.
+    Valeur is ScoreJoueur-ScoreAdversaire.                    % Difference des deux scores.
+
+% --- Heuristique tactique : alignements et gravite (deuxieme version) ---
 % On regarde les 69 alignements de 4 cases possibles sur le plateau.
 % Un alignement compte s'il ne contient que les pions d'un seul joueur :
 % 1, 10 ou 100 points pour 1, 2 ou 3 pions (positif pour Joueur, negatif pour l'adversaire).
@@ -115,7 +144,7 @@ poidsAlignement(0,0).
 poidsAlignement(1,1).
 poidsAlignement(2,10).
 poidsAlignement(3,100).
-poidsAlignement(4,0).                                         % Les victoires sont traitees par evaluation/3.
+poidsAlignement(4,0).                                         % Les victoires sont traitees par evaluation/4.
 
 compterPions(Contenu,Joueur,Nombre) :-
     findall(Joueur,member(Joueur,Contenu),Pions),
@@ -148,22 +177,23 @@ scoreAlignementTactique(Plateau,L,C,DL,DC,Joueur,Score) :-
         ; Score is Base // 4 )
     ; Score = Base ).
 
-% Heuristique : somme des scores des 69 alignements (> 0 = avantage Joueur).
-heuristique(Plateau,Joueur,Valeur) :-
+% Heuristique tactique : somme des scores des 69 alignements (> 0 = avantage Joueur).
+heuristique(tactique,Plateau,Joueur,Valeur) :-
     findall(Score,
         (alignementPossible(L,C,DL,DC),
          scoreAlignementTactique(Plateau,L,C,DL,DC,Joueur,Score)),
         Scores),
     sum_list(Scores,Valeur).
 
-% Evaluation : 10000 si Joueur a gagne, -10000 s'il a perdu (l'heuristique vaut au plus
-% 69 x 100 = 6900), 0 en cas d'egalite (plateau plein), sinon heuristique.
-evaluation(Plateau,Joueur,Valeur) :-
+% Evaluation : 10000 si Joueur a gagne, -10000 s'il a perdu (l'heuristique simple vaut au plus
+% 276, la tactique 69 x 100 = 6900), 0 en cas d'egalite (plateau plein), sinon l'heuristique
+% choisie : Heuristique = simple ou tactique.
+evaluation(Heuristique,Plateau,Joueur,Valeur) :-
     changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
     ( gagne(Plateau,Joueur) -> Valeur = 10000                 % Joueur a gagne : score enorme positif.
     ; gagne(Plateau,Adversaire) -> Valeur = -10000            % Joueur a perdu : score enorme negatif.
     ; \+ coupAutorise(Plateau,_) -> Valeur = 0                % Plateau plein sans gagnant : egalite.
-    ; heuristique(Plateau,Joueur,Valeur)                      % Sinon : heuristique tactique.
+    ; heuristique(Heuristique,Plateau,Joueur,Valeur)          % Sinon : heuristique choisie.
     ).
 
 % --- Joueur humain : saisie protegee par throw/catch ---
@@ -202,21 +232,26 @@ profondeurAlphaBeta(7).                                       % AlphaBeta coupe 
 profondeur(minmax,Profondeur) :- profondeurMinMax(Profondeur).
 profondeur(alphabeta,Profondeur) :- profondeurAlphaBeta(Profondeur).
 
-% Les deux IA choisissent leur coup de la meme facon : elles evaluent chaque coup
-% possible avec leur algorithme et jouent le meilleur (au hasard parmi les ex aequo).
-choisirCoup(ia_minmax,Plateau,Joueur,Colonne) :-
-    meilleurCoup(minmax,Plateau,Joueur,Colonne).
-choisirCoup(ia_alphabeta,Plateau,Joueur,Colonne) :-
-    meilleurCoup(alphabeta,Plateau,Joueur,Colonne).
+% Ces IA choisissent leur coup de la meme facon : elles evaluent chaque coup possible
+% avec leur algorithme et leur heuristique, et jouent le meilleur (au hasard parmi les ex aequo).
+% Chaque algorithme existe avec les deux heuristiques, pour pouvoir les comparer.
+choisirCoup(ia_minmax_simple,Plateau,Joueur,Colonne) :-
+    meilleurCoup(minmax,simple,Plateau,Joueur,Colonne).
+choisirCoup(ia_minmax_tactique,Plateau,Joueur,Colonne) :-
+    meilleurCoup(minmax,tactique,Plateau,Joueur,Colonne).
+choisirCoup(ia_alphabeta_simple,Plateau,Joueur,Colonne) :-
+    meilleurCoup(alphabeta,simple,Plateau,Joueur,Colonne).
+choisirCoup(ia_alphabeta_tactique,Plateau,Joueur,Colonne) :-
+    meilleurCoup(alphabeta,tactique,Plateau,Joueur,Colonne).
 
-meilleurCoup(Algo,Plateau,Joueur,Colonne) :-
+meilleurCoup(Algo,Heuristique,Plateau,Joueur,Colonne) :-
     profondeur(Algo,Profondeur),                              % Nombre de demi-coups a explorer.
     ProfondeurRestante is Profondeur-1,                       % Le coup de l'IA compte pour un demi-coup.
     changer(Joueur,Adversaire),                               % Apres le coup de l'IA, l'adversaire joue.
     findall(Valeur-Coup,                                      % Pour chaque coup possible de l'IA :
             ( coupAutorise(Plateau,Coup),                     % genere une colonne jouable,
               jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),  % simule le coup,
-              valeur(Algo,NouveauPlateau,Joueur,Adversaire,
+              valeur(Algo,Heuristique,NouveauPlateau,Joueur,Adversaire,
                      ProfondeurRestante,Valeur) ),            % et evalue la suite de la partie.
             CoupsEvalues),
     max_member(Meilleure-_,CoupsEvalues),                     % Trouve la meilleure valeur.
@@ -225,26 +260,26 @@ meilleurCoup(Algo,Plateau,Joueur,Colonne) :-
     random_member(Colonne,MeilleursCoups),                    % et en choisit un au hasard.
     format('Score ~w du coup joue : ~w~n',[Algo,Meilleure]).  % Affiche le score du coup choisi.
 
-valeur(minmax,Plateau,Joueur,Courant,Profondeur,Valeur) :-
-    minmax(Plateau,Joueur,Courant,Profondeur,Valeur).
-valeur(alphabeta,Plateau,Joueur,Courant,Profondeur,Valeur) :-
-    alphabeta(Plateau,Joueur,Courant,Profondeur,-1000000,1000000,Valeur). % Fenetre de depart : -infini a +infini.
+valeur(minmax,Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur) :-
+    minmax(Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur).
+valeur(alphabeta,Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur) :-
+    alphabeta(Heuristique,Plateau,Joueur,Courant,Profondeur,-1000000,1000000,Valeur). % Fenetre de depart : -infini a +infini.
 
-% minmax(Plateau,Joueur,Courant,Profondeur,Valeur) : Valeur de Plateau pour Joueur (l'IA),
+% minmax(Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur) : Valeur de Plateau pour Joueur (l'IA),
 % sachant que Courant doit jouer et qu'il reste Profondeur demi-coups a explorer.
-minmax(Plateau,Joueur,_,Profondeur,Valeur) :-
+minmax(Heuristique,Plateau,Joueur,_,Profondeur,Valeur) :-
     gameover(Plateau,_), !,                                   % Partie finie (victoire, defaite, egalite) :
-    evaluation(Plateau,Joueur,Evaluation),                    % evalue la position finale,
+    evaluation(Heuristique,Plateau,Joueur,Evaluation),        % evalue la position finale,
     Valeur is Evaluation+sign(Evaluation)*Profondeur.         % gagner tot et perdre tard valent mieux.
-minmax(Plateau,Joueur,_,0,Valeur) :- !,                       % Profondeur maximale atteinte :
-    evaluation(Plateau,Joueur,Valeur).                        % evalue la position avec l'heuristique.
-minmax(Plateau,Joueur,Courant,Profondeur,Valeur) :-
+minmax(Heuristique,Plateau,Joueur,_,0,Valeur) :- !,           % Profondeur maximale atteinte :
+    evaluation(Heuristique,Plateau,Joueur,Valeur).            % evalue la position avec l'heuristique.
+minmax(Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur) :-
     ProfondeurRestante is Profondeur-1,                       % Descend d'un demi-coup.
     changer(Courant,Suivant),                                 % Determine qui jouera ensuite.
     findall(ValeurCoup,                                       % Evalue chaque coup possible de Courant :
             ( coupAutorise(Plateau,Coup),                     % genere une colonne jouable,
               jouerCoup(Plateau,Coup,NouveauPlateau,Courant), % simule le coup,
-              minmax(NouveauPlateau,Joueur,Suivant,
+              minmax(Heuristique,NouveauPlateau,Joueur,Suivant,
                      ProfondeurRestante,ValeurCoup) ),        % et evalue recursivement la suite.
             Valeurs),
     ( Courant == Joueur -> max_list(Valeurs,Valeur)           % Tour de l'IA : elle maximise.
@@ -256,47 +291,47 @@ minmax(Plateau,Joueur,Courant,Profondeur,Valeur) :-
 %   Alpha = meilleure valeur que l'IA (MAX) est deja sure d'obtenir.
 %   Beta  = meilleure valeur que l'adversaire (MIN) est deja sur d'obtenir.
 %   Si Alpha >= Beta, la suite des coups de ce noeud est inutile : on coupe.
-alphabeta(Plateau,Joueur,_,Profondeur,_,_,Valeur) :-
+alphabeta(Heuristique,Plateau,Joueur,_,Profondeur,_,_,Valeur) :-
     gameover(Plateau,_), !,                                   % Partie finie : meme calcul que minmax.
-    evaluation(Plateau,Joueur,Evaluation),
+    evaluation(Heuristique,Plateau,Joueur,Evaluation),
     Valeur is Evaluation+sign(Evaluation)*Profondeur.
-alphabeta(Plateau,Joueur,_,0,_,_,Valeur) :- !,                % Profondeur maximale atteinte :
-    evaluation(Plateau,Joueur,Valeur).                        % evaluation heuristique.
-alphabeta(Plateau,Joueur,Courant,Profondeur,Alpha,Beta,Valeur) :-
+alphabeta(Heuristique,Plateau,Joueur,_,0,_,_,Valeur) :- !,    % Profondeur maximale atteinte :
+    evaluation(Heuristique,Plateau,Joueur,Valeur).            % evaluation heuristique.
+alphabeta(Heuristique,Plateau,Joueur,Courant,Profondeur,Alpha,Beta,Valeur) :-
     ProfondeurRestante is Profondeur-1,
     findall(Coup,(member(Coup,[4,3,5,2,6,1,7]),               % Colonnes du centre d'abord : les bons coups
                   coupAutorise(Plateau,Coup)),Coups),         % arrivent tot, donc les coupures aussi.
     ( Courant == Joueur ->                                    % Noeud MAX (tour de l'IA) : part de -infini.
-        parcourirMax(Coups,Plateau,Joueur,ProfondeurRestante,Alpha,Beta,-1000000,Valeur)
-    ; parcourirMin(Coups,Plateau,Joueur,ProfondeurRestante,Alpha,Beta,1000000,Valeur) % Noeud MIN : part de +infini.
+        parcourirMax(Heuristique,Coups,Plateau,Joueur,ProfondeurRestante,Alpha,Beta,-1000000,Valeur)
+    ; parcourirMin(Heuristique,Coups,Plateau,Joueur,ProfondeurRestante,Alpha,Beta,1000000,Valeur) % Noeud MIN : part de +infini.
     ).
 
 % Noeud MAX : l'IA (Joueur) joue et garde le maximum.
 % Coupure beta si Meilleure >= Beta : l'adversaire, plus haut, ne laissera jamais
 % la partie arriver ici, inutile de regarder les autres coups.
-parcourirMax([],_,_,_,_,_,Meilleure,Meilleure).
-parcourirMax([Coup|Reste],Plateau,Joueur,Profondeur,Alpha,Beta,Meilleure,Valeur) :-
+parcourirMax(_,[],_,_,_,_,_,Meilleure,Meilleure).
+parcourirMax(Heuristique,[Coup|Reste],Plateau,Joueur,Profondeur,Alpha,Beta,Meilleure,Valeur) :-
     changer(Joueur,Adversaire),
     jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),            % L'IA joue Coup,
-    alphabeta(NouveauPlateau,Joueur,Adversaire,Profondeur,Alpha,Beta,ValeurCoup), % puis c'est a l'adversaire.
+    alphabeta(Heuristique,NouveauPlateau,Joueur,Adversaire,Profondeur,Alpha,Beta,ValeurCoup), % puis c'est a l'adversaire.
     NouvelleMeilleure is max(Meilleure,ValeurCoup),
     ( NouvelleMeilleure >= Beta -> Valeur = NouvelleMeilleure % Coupure beta : on ignore les coups restants.
     ; NouvelAlpha is max(Alpha,NouvelleMeilleure),            % Sinon on remonte Alpha et on continue.
-      parcourirMax(Reste,Plateau,Joueur,Profondeur,NouvelAlpha,Beta,NouvelleMeilleure,Valeur)
+      parcourirMax(Heuristique,Reste,Plateau,Joueur,Profondeur,NouvelAlpha,Beta,NouvelleMeilleure,Valeur)
     ).
 
 % Noeud MIN : l'adversaire joue et garde le minimum.
 % Coupure alpha si Meilleure =< Alpha : l'IA, plus haut, a deja un coup au moins
 % aussi bon ailleurs, inutile de regarder les autres coups.
-parcourirMin([],_,_,_,_,_,Meilleure,Meilleure).
-parcourirMin([Coup|Reste],Plateau,Joueur,Profondeur,Alpha,Beta,Meilleure,Valeur) :-
+parcourirMin(_,[],_,_,_,_,_,Meilleure,Meilleure).
+parcourirMin(Heuristique,[Coup|Reste],Plateau,Joueur,Profondeur,Alpha,Beta,Meilleure,Valeur) :-
     changer(Joueur,Adversaire),
     jouerCoup(Plateau,Coup,NouveauPlateau,Adversaire),        % L'adversaire joue Coup,
-    alphabeta(NouveauPlateau,Joueur,Joueur,Profondeur,Alpha,Beta,ValeurCoup), % puis c'est a l'IA.
+    alphabeta(Heuristique,NouveauPlateau,Joueur,Joueur,Profondeur,Alpha,Beta,ValeurCoup), % puis c'est a l'IA.
     NouvelleMeilleure is min(Meilleure,ValeurCoup),
     ( NouvelleMeilleure =< Alpha -> Valeur = NouvelleMeilleure % Coupure alpha : on ignore les coups restants.
     ; NouveauBeta is min(Beta,NouvelleMeilleure),             % Sinon on descend Beta et on continue.
-      parcourirMin(Reste,Plateau,Joueur,Profondeur,Alpha,NouveauBeta,NouvelleMeilleure,Valeur)
+      parcourirMin(Heuristique,Reste,Plateau,Joueur,Profondeur,Alpha,NouveauBeta,NouvelleMeilleure,Valeur)
     ).
 
 % --- Moteur de partie ---
@@ -318,11 +353,13 @@ jouer(Joueur,StratCourante,StratSuivante) :-
 choixJoueur(1,humain).                                        % Option 1 du menu : joueur humain.
 choixJoueur(2,ia_aleatoire).                                  % Option 2 du menu : IA aleatoire.
 choixJoueur(3,ia_gagnante).                                   % Option 3 du menu : IA aleatoire avec coup gagnant.
-choixJoueur(4,ia_minmax).                                     % Option 4 du menu : IA minmax.
-choixJoueur(5,ia_alphabeta).                                  % Option 5 du menu : IA alphabeta.
+choixJoueur(4,ia_minmax_simple).                              % Options 4 a 7 : IA minmax et alphabeta,
+choixJoueur(5,ia_minmax_tactique).                            % chacune avec l'heuristique simple
+choixJoueur(6,ia_alphabeta_simple).                           % (matrice de poids) ou tactique
+choixJoueur(7,ia_alphabeta_tactique).                         % (alignements et gravite).
 
 demanderJoueur(Joueur,Strategie) :-
-    format('Joueur ~w (1 a 5, ex: 1.) : ',[Joueur]),          % Demande la strategie du joueur x ou o.
+    format('Joueur ~w (1 a 7, ex: 1.) : ',[Joueur]),          % Demande la strategie du joueur x ou o.
     catch(lireEntier(Choix),saisie_invalide,Choix = 0),       % Saisie invalide : Choix = 0, hors menu.
     ( choixJoueur(Choix,Strategie) -> true                    % Numero connu : on retient la strategie.
     ; writeln('Choix invalide, recommencez.'),                % Sinon message
@@ -335,8 +372,10 @@ go :-
     writeln('3. IA aleatoire avec coup gagnant'),
     profondeurMinMax(ProfondeurMinMax),
     profondeurAlphaBeta(ProfondeurAlphaBeta),
-    format('4. IA minmax (profondeur ~w)~n',[ProfondeurMinMax]),   % Affiche les vraies profondeurs.
-    format('5. IA alphabeta (profondeur ~w)~n~n',[ProfondeurAlphaBeta]),
+    format('4. IA minmax, heuristique simple (profondeur ~w)~n',[ProfondeurMinMax]),   % Affiche les vraies profondeurs.
+    format('5. IA minmax, heuristique tactique (profondeur ~w)~n',[ProfondeurMinMax]),
+    format('6. IA alphabeta, heuristique simple (profondeur ~w)~n',[ProfondeurAlphaBeta]),
+    format('7. IA alphabeta, heuristique tactique (profondeur ~w)~n~n',[ProfondeurAlphaBeta]),
     demanderJoueur(x,StratX),                                 % Demande le type du joueur x (qui commence).
     demanderJoueur(o,StratO),                                 % Demande le type du joueur o.
     go(StratX,StratO).                                        % Demarre la partie avec ces deux choix.

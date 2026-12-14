@@ -14,15 +14,18 @@ Projet ALIA – 4IF, INSA Lyon.
   1. `Humain` (saisie de la colonne au clavier, suivie d'un point `.`, ex: `4.`)
   2. `IA aleatoire` (coup aléatoire parmi les colonnes autorisées)
   3. `IA aleatoire avec coup gagnant` (joue un coup gagnant s'il en existe un, sinon joue aléatoirement)
-  4. `IA minmax` (minmax de profondeur 5, voir ci-dessous)
-  5. `IA alphabeta` (minmax avec élagage alpha-bêta, de profondeur 7)
+  4. `IA minmax, heuristique simple` (profondeur 5)
+  5. `IA minmax, heuristique tactique` (profondeur 5)
+  6. `IA alphabeta, heuristique simple` (profondeur 7)
+  7. `IA alphabeta, heuristique tactique` (profondeur 7)
 - Saisies protégées par `throw/catch` : `lireEntier/1` lève l'exception `saisie_invalide` si on ne tape pas un entier ; elle est rattrapée par `catch`, un message s'affiche et la saisie est redemandée (de même pour une colonne pleine ou un numéro de menu inconnu).
-- Lancement direct possible sans menu via `go(StratX, StratO).` (ex: `go(humain, ia_minmax).`).
+- Lancement direct possible sans menu via `go(StratX, StratO).` (ex: `go(humain, ia_alphabeta_tactique).`).
 
 ## IA minmax
 
-- **Évaluation** (`evaluation/3`) : +10000 si le joueur a gagné, -10000 s'il a perdu, 0 en cas d'égalité, sinon l'heuristique tactique.
-- **Heuristique tactique** (`heuristique/3`) : les 69 alignements de quatre cases possibles sont évalués du point de vue du joueur. Un alignement qui contient des pions des deux joueurs vaut 0. Un alignement qui ne contient que ses pions et des cases vides vaut 1, 10 ou 100 selon qu'il contient un, deux ou trois pions. Pour trois pions, la valeur est réduite à 25 si la case manquante ne peut pas encore être jouée (gravité). Les alignements adverses comptent avec le signe opposé. L'heuristique vaut donc au plus 69 × 100 = 6900, moins qu'une victoire.
+- **Évaluation** (`evaluation/4`) : +10000 si le joueur a gagné, -10000 s'il a perdu, 0 en cas d'égalité, sinon l'heuristique choisie (`simple` ou `tactique`). Les deux heuristiques restent dans le programme pour pouvoir les comparer.
+- **Heuristique simple** (`heuristique(simple,...)`, première version) : chaque case a un poids égal au nombre d'alignements de 4 qui la traversent (13 au centre, 3 dans les coins). Le score est la somme des poids des pions du joueur moins celle de l'adversaire.
+- **Heuristique tactique** (`heuristique(tactique,...)`, deuxième version) : les 69 alignements de quatre cases possibles sont évalués du point de vue du joueur. Un alignement qui contient des pions des deux joueurs vaut 0. Un alignement qui ne contient que ses pions et des cases vides vaut 1, 10 ou 100 selon qu'il contient un, deux ou trois pions. Pour trois pions, la valeur est réduite à 25 si la case manquante ne peut pas encore être jouée (gravité). Les alignements adverses comptent avec le signe opposé. L'heuristique vaut donc au plus 69 × 100 = 6900, moins qu'une victoire.
 - **Recherche** : l'IA explore 5 demi-coups (`profondeurMinMax(5)`) et joue le coup de meilleure valeur, au hasard parmi les ex æquo. Une victoire proche vaut un peu plus qu'une victoire lointaine, et une défaite lointaine un peu moins grave qu'une défaite proche.
 
 ## IA alphabeta
@@ -50,7 +53,7 @@ swipl -g run_tests -t halt tests.pl
 
 ## Expériences
 
-`swipl puissance4.pl experiences.pl`, puis par exemple `inferences(alphabeta,5,Valeur,Inferences).` (nombre d'appels de prédicats d'une recherche) ou `tournoi(ab(5),aleatoire,20,V1,V2,Nuls).`
+`swipl puissance4.pl experiences.pl`, puis par exemple `inferences(alphabeta,simple,5,Valeur,Inferences).` (nombre d'appels de prédicats d'une recherche) ou `tournoi(ab(tactique,4),ab(simple,4),20,V1,V2,Nuls).` (stratégies : `aleatoire`, `gagnante`, `mm(Heuristique,Profondeur)`, `ab(Heuristique,Profondeur)`).
 
 Le fichier autonome `experiments/comparaison_heuristiques.pl` conserve les trois heuristiques essayées : H1 (poids des cases), H2 (alignements) et H3 (alignements et gravité, celle retenue). Le charger seul, sans le programme principal. Les commandes suivantes équilibrent les premiers joueurs (2*N parties) :
 
