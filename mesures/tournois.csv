@@ -1,0 +1,11 @@
+strategie1;strategie2;parties;victoires1;victoires2;nuls
+aleatoire (x commence toujours);aleatoire;1000;559;438;3
+gagnante;aleatoire;200;151;49;0
+ab(5);aleatoire;50;50;0;0
+ab(5);gagnante;50;50;0;0
+mm(5);ab(5);10;4;4;2
+ab(1);ab(5);20;1;16;3
+ab(2);ab(5);20;0;18;2
+ab(3);ab(5);20;3;12;5
+ab(4);ab(5);20;3;8;9
+ab(6);ab(5);20;5;8;7

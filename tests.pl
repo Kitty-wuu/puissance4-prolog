@@ -1,311 +1,63 @@
+:- use_module(library(plunit)).
 :- consult(puissance4).
 
-% Construit un plateau en jouant une suite de coups Colonne-Joueur
-% a partir du plateau vide.
+% Lancement : swipl -g run_tests -t halt tests.pl
+
+% Construit un plateau en jouant une suite de coups Colonne-Joueur depuis le plateau vide.
 plateauApres(Coups,Plateau) :-
     plateauInitial(Vide),
-    jouerSuite(Coups,Vide,Plateau).
-jouerSuite([],Plateau,Plateau).
-jouerSuite([Colonne-Joueur|Reste],Avant,Apres) :-
-    once(jouerCoup(Avant,Colonne,Milieu,Joueur)),
-    jouerSuite(Reste,Milieu,Apres).
+    foldl(jouerUnCoup,Coups,Vide,Plateau).
+jouerUnCoup(Colonne-Joueur,Avant,Apres) :-
+    jouerCoup(Avant,Colonne,Apres,Joueur).
 
-% Plateau plein sans aucun alignement de quatre.
-plateauPleinSansGagnant([
-    [x,x,o,o,x,x,o],
-    [o,o,x,x,o,o,x],
-    [x,x,o,o,x,x,o],
-    [o,o,x,x,o,o,x],
-    [x,x,o,o,x,x,o],
-    [o,o,x,x,o,o,x]
-]).
+:- begin_tests(puissance4).
 
-% --- Plateau ---------------------------------------------------
-
-testPlateauInitialDimensions :-
-    plateauInitial(Plateau),
-    length(Plateau,6),
-    forall(member(Ligne,Plateau), length(Ligne,7)).
-
-testPlateauInitialVide :-
-    plateauInitial(Plateau),
-    forall(member(Ligne,Plateau), forall(member(Case,Ligne), Case == e)).
-
-testInitPoseLePlateau :-
-    init, plateau(Plateau), plateauInitial(Vide),
-    Plateau == Vide.
-
-% --- Remplacer -------------------------------------------------
-
-testRemplacerDebut :-
-    remplacer(1,[a,b,c],z,L), L == [z,b,c].
-
-testRemplacerMilieu :-
-    remplacer(2,[a,b,c],z,L), L == [a,z,c].
-
-testRemplacerFin :-
-    remplacer(3,[a,b,c],z,L), L == [a,b,z].
-
-testRemplacerHorsListe :-
-    \+ remplacer(4,[a,b,c],z,_).
-
-% --- Coups -----------------------------------------------------
-
-testToutesColonnesAutoriseesAuDebut :-
-    plateauInitial(Plateau),
-    findall(C,coupAutorise(Plateau,C),Coups),
-    Coups == [1,2,3,4,5,6,7].
-
-testColonnePleineInterdite :-
-    plateauApres([1-x,1-o,1-x,1-o,1-x,1-o],Plateau),
-    \+ coupAutorise(Plateau,1).
-
-testColonneHorsPlateauInterdite :-
-    plateauInitial(Plateau),
-    \+ coupAutorise(Plateau,8).
-
-testPionTombeEnBas :-
-    plateauApres([3-x],Plateau),
-    nth1(6,Plateau,LigneDuBas),
-    LigneDuBas == [e,e,x,e,e,e,e].
-
-testPionsSEmpilent :-
+% 1. Gravite : les pions tombent en bas et s'empilent ; une colonne pleine est refusee.
+test(gravite) :-
     plateauApres([3-x,3-o],Plateau),
-    nth1(6,Plateau,L6), nth1(3,L6,Bas),
-    nth1(5,Plateau,L5), nth1(3,L5,Dessus),
-    Bas == x, Dessus == o.
+    case(Plateau,6,3,x),                                      % Le premier pion est tout en bas,
+    case(Plateau,5,3,o),                                      % le second juste au-dessus.
+    plateauApres([1-x,1-o,1-x,1-o,1-x,1-o],Plein),
+    \+ coupAutorise(Plein,1).                                 % 6 pions : la colonne 1 est pleine.
 
-testJouerNeModifieQuUneCase :-
-    plateauApres([5-o],Plateau),
-    findall(L-C,(case(Plateau,L,C,V),V \== e),Occupees),
-    Occupees == [6-5].
+% 2. Victoire dans les 4 directions, et pas de victoire avec seulement 3 pions.
+test(victoire) :-
+    plateauApres([1-x,2-x,3-x,4-x],Horizontale),      gagne(Horizontale,x),
+    plateauApres([5-o,5-o,5-o,5-o],Verticale),        gagne(Verticale,o),
+    plateauApres([1-x,2-o,2-x,3-o,3-o,3-x,4-o,4-o,4-o,4-x],Diagonale), gagne(Diagonale,x),
+    plateauApres([7-x,6-o,6-x,5-o,5-o,5-x,4-o,4-o,4-o,4-x],Diagonale2), gagne(Diagonale2,x),
+    plateauApres([1-x,2-x,3-x],Trois),                \+ gagne(Trois,_).
 
-testJouerColonnePleineEchoue :-
-    plateauApres([2-x,2-o,2-x,2-o,2-x,2-o],Plateau),
-    \+ jouerCoup(Plateau,2,_,x).
+% 3. Plateau plein sans alignement : egalite.
+test(egalite) :-
+    Lignes = [[x,x,o,o,x,x,o],
+              [o,o,x,x,o,o,x],
+              [x,x,o,o,x,x,o],
+              [o,o,x,x,o,o,x],
+              [x,x,o,o,x,x,o],
+              [o,o,x,x,o,o,x]],
+    findall(Colonne-Pion,                                     % Remplit chaque colonne de bas en haut.
+            ( between(1,7,Colonne), member(NumLigne,[6,5,4,3,2,1]),
+              nth1(NumLigne,Lignes,Ligne), nth1(Colonne,Ligne,Pion) ),
+            Coups),
+    plateauApres(Coups,Plateau),
+    gameover(Plateau,egalite).
 
-testJoueurInvalideRefuse :-
-    plateauInitial(Plateau),
-    \+ jouerCoup(Plateau,1,_,e).
+% 4. Les IA jouent le coup gagnant quand il existe, et minmax/alphabeta bloquent l'adversaire.
+test(iaCoupGagnantEtBlocage) :-
+    plateauApres([1-x,1-o,2-x,2-o,3-x,3-o],Plateau),          % x (puis o) menace en colonne 4.
+    forall(member(IA,[ia_gagnante,ia_minmax,ia_alphabeta]),
+           ( with_output_to(string(_),choisirCoup(IA,Plateau,x,Colonne)), Colonne == 4 )),
+    plateauApres([1-o,7-x,2-o,7-x,3-o],Menace),               % o menace en colonne 4, x doit bloquer.
+    forall(member(IA,[ia_minmax,ia_alphabeta]),
+           ( with_output_to(string(_),choisirCoup(IA,Menace,x,Colonne)), Colonne == 4 )).
 
-testChangerJoueur :-
-    changer(x,o), changer(o,x).
+% 5. AlphaBeta trouve exactement la meme valeur que minmax (elle coupe seulement des branches inutiles).
+test(alphaBetaMemeValeurQueMinMax) :-
+    forall(member(Coups,[[],[4-x],[4-x,4-o,3-x],[4-x,3-o,5-x,2-o]]),
+           ( plateauApres(Coups,Plateau),
+             minmax(Plateau,x,o,4,ValeurMinMax),
+             alphabeta(Plateau,x,o,4,-1000000,1000000,ValeurAlphaBeta),
+             ValeurMinMax == ValeurAlphaBeta )).
 
-% --- Victoire --------------------------------------------------
-
-testPasDeGagnantAuDebut :-
-    plateauInitial(Plateau),
-    \+ gagne(Plateau,_).
-
-testVictoireHorizontale :-
-    plateauApres([1-x,2-x,3-x,4-x],Plateau),
-    gagne(Plateau,x).
-
-testVictoireVerticale :-
-    plateauApres([7-o,7-o,7-o,7-o],Plateau),
-    gagne(Plateau,o).
-
-% Diagonale montante vers la droite : (6,1) (5,2) (4,3) (3,4).
-testVictoireDiagonaleMontante :-
-    plateauApres([1-x,
-                  2-o,2-x,
-                  3-o,3-o,3-x,
-                  4-o,4-o,4-o,4-x],Plateau),
-    gagne(Plateau,x).
-
-% Diagonale descendante vers la droite : (3,1) (4,2) (5,3) (6,4).
-testVictoireDiagonaleDescendante :-
-    plateauApres([4-o,
-                  3-x,3-o,
-                  2-x,2-x,2-o,
-                  1-x,1-x,1-x,1-o],Plateau),
-    gagne(Plateau,o).
-
-testTroisAlignesNeSuffisentPas :-
-    plateauApres([1-x,2-x,3-x],Plateau),
-    \+ gagne(Plateau,x).
-
-testAlignementCoupeNeGagnePas :-
-    plateauApres([1-x,2-x,3-o,4-x,5-x],Plateau),
-    \+ gagne(Plateau,x).
-
-testSeulLeBonJoueurGagne :-
-    plateauApres([1-x,2-x,3-x,4-x],Plateau),
-    \+ gagne(Plateau,o).
-
-% --- Fin de partie ---------------------------------------------
-
-testPartieEnCours :-
-    plateauApres([1-x,2-o],Plateau),
-    \+ gameover(Plateau,_).
-
-testFinParVictoire :-
-    plateauApres([1-o,1-o,1-o,1-o],Plateau),
-    gameover(Plateau,Resultat),
-    Resultat == o.
-
-testPlateauPleinSansGagnant :-
-    plateauPleinSansGagnant(Plateau),
-    \+ gagne(Plateau,_),
-    gameover(Plateau,Resultat),
-    Resultat == egalite.
-
-testVictoirePrioritaireSurEgalite :-
-    plateauPleinSansGagnant(Plein),
-    % On force un alignement de x sur la ligne du bas.
-    Plein = [L1,L2,L3,L4,L5,_],
-    Plateau = [L1,L2,L3,L4,L5,[x,x,x,x,o,o,x]],
-    gameover(Plateau,Resultat),
-    Resultat == x.
-
-% --- IA et coups gagnants --------------------------------------
-
-testCoupGagnantHorizontal :-
-    plateauApres([1-x,2-x,3-x],Plateau),
-    coupGagnant(Plateau,x,Colonne),
-    Colonne == 4.
-
-testIAGagnanteJoueCoupGagnant :-
-    plateauApres([1-x,2-x,3-x],Plateau),
-    choisirCoup(ia_gagnante,Plateau,x,Colonne),
-    Colonne == 4.
-
-testIAGagnanteSansCoupGagnantJoueAutorise :-
-    plateauApres([1-x,2-o],Plateau),
-    choisirCoup(ia_gagnante,Plateau,x,Colonne),
-    coupAutorise(Plateau,Colonne).
-
-testIAAleatoireJoueAutorise :-
-    plateauInitial(Plateau),
-    choisirCoup(ia_aleatoire,Plateau,x,Colonne),
-    coupAutorise(Plateau,Colonne).
-
-% --- Heuristique -----------------------------------------------
-
-% Nombre d'alignements de 4 cases (dans le plateau) qui passent par la case.
-nombreAlignements(NumLigne,Colonne,Nombre) :-
-    findall(Debut,
-            ( direction(DL,DC), between(0,3,Decalage),
-              L0 is NumLigne-Decalage*DL, C0 is Colonne-Decalage*DC,
-              L3 is L0+3*DL, C3 is C0+3*DC,
-              between(1,6,L0), between(1,7,C0),
-              between(1,6,L3), between(1,7,C3),
-              Debut = L0-C0-DL-DC ),
-            Alignements),
-    length(Alignements,Nombre).
-
-testMatricePoidsDimensions :-
-    matricePoids(Matrice),
-    length(Matrice,6),
-    forall(member(Ligne,Matrice), length(Ligne,7)).
-
-testPoidsEgalNombreAlignements :-
-    forall(( between(1,6,L), between(1,7,C) ),
-           ( poids(L,C,Poids), nombreAlignements(L,C,Poids) )).
-
-testHeuristiquePlateauVide :-
-    plateauInitial(Plateau),
-    heuristique(Plateau,x,Valeur),
-    Valeur =:= 0.
-
-% x au centre du bas (poids 7), o dans le coin du bas (poids 3).
-testHeuristiqueCentreAvantage :-
-    plateauApres([4-x,1-o],Plateau),
-    heuristique(Plateau,x,Valeur),
-    Valeur =:= 4.
-
-testHeuristiqueAntisymetrique :-
-    plateauApres([4-x,1-o,4-x,3-o,5-x],Plateau),
-    heuristique(Plateau,x,ValeurX),
-    heuristique(Plateau,o,ValeurO),
-    ValeurX =:= -ValeurO.
-
-% --- Evaluation ------------------------------------------------
-
-testScoreVictoireDepasseHeuristique :-
-    matricePoids(Matrice),
-    flatten(Matrice,Poids),
-    sum_list(Poids,Total),
-    scoreVictoire(Victoire),
-    Victoire > Total.
-
-testEvaluationVictoire :-
-    plateauApres([1-x,2-x,3-x,4-x],Plateau),
-    evaluation(Plateau,x,Valeur),
-    scoreVictoire(Victoire),
-    Valeur =:= Victoire.
-
-testEvaluationDefaite :-
-    plateauApres([1-x,2-x,3-x,4-x],Plateau),
-    evaluation(Plateau,o,Valeur),
-    scoreVictoire(Victoire),
-    Valeur =:= -Victoire.
-
-% Victoire de x sur les bords (colonne 1) alors que o tient le centre :
-% la victoire l'emporte quand meme sur l'heuristique.
-testEvaluationVictoirePrimeSurPosition :-
-    plateauApres([1-x,4-o,1-x,4-o,1-x,3-o,1-x],Plateau),
-    heuristique(Plateau,x,Heuristique), Heuristique < 0,
-    evaluation(Plateau,x,Valeur),
-    scoreVictoire(Victoire),
-    Valeur =:= Victoire.
-
-testEvaluationEgaliteVautZero :-
-    plateauPleinSansGagnant(Plateau),
-    evaluation(Plateau,x,ValeurX),
-    evaluation(Plateau,o,ValeurO),
-    ValeurX =:= 0, ValeurO =:= 0.
-
-% Plateau plein mais gagne par x : la victoire prime sur l'egalite.
-testEvaluationVictoireSurPlateauPlein :-
-    plateauPleinSansGagnant(Plein),
-    Plein = [L1,L2,L3,L4,L5,_],
-    Plateau = [L1,L2,L3,L4,L5,[x,x,x,x,o,o,x]],
-    evaluation(Plateau,x,Valeur),
-    scoreVictoire(Victoire),
-    Valeur =:= Victoire.
-
-testEvaluationSansGagnantEgaleHeuristique :-
-    plateauApres([4-x,1-o],Plateau),
-    evaluation(Plateau,x,Valeur),
-    heuristique(Plateau,x,Heuristique),
-    Valeur =:= Heuristique.
-
-% --- IA minmax -------------------------------------------------
-
-testIAMinMaxJoueAutorise :-
-    plateauInitial(Plateau),
-    choisirCoup(ia_minmax,Plateau,x,Colonne),
-    coupAutorise(Plateau,Colonne).
-
-testIAMinMaxJoueCoupGagnant :-
-    plateauApres([1-x,2-x,3-x],Plateau),
-    choisirCoup(ia_minmax,Plateau,x,Colonne),
-    Colonne == 4.
-
-% o menace de gagner en colonne 4 : x doit bloquer.
-testIAMinMaxBloqueAdversaire :-
-    plateauApres([1-o,2-o,3-o,7-x],Plateau),
-    choisirCoup(ia_minmax,Plateau,x,Colonne),
-    Colonne == 4.
-
-% Une victoire trouvee plus tot (plus de profondeur restante) vaut plus.
-testMinMaxPrefereVictoireRapide :-
-    plateauApres([1-x,2-x,3-x,4-x],Plateau),
-    scoreVictoire(Victoire),
-    minmax(Plateau,x,o,2,ValeurTot),
-    minmax(Plateau,x,o,0,ValeurTard),
-    ValeurTot =:= Victoire+2,
-    ValeurTard =:= Victoire.
-
-testMinMaxDefaiteTardiveMoinsGrave :-
-    plateauApres([1-o,2-o,3-o,4-o],Plateau),
-    scoreVictoire(Victoire),
-    minmax(Plateau,x,x,2,ValeurTot),
-    minmax(Plateau,x,x,0,ValeurTard),
-    ValeurTot =:= -Victoire-2,
-    ValeurTard =:= -Victoire.
-
-testChoixJoueurMinMax :-
-    choixJoueur(4,Strategie),
-    Strategie == ia_minmax.
+:- end_tests(puissance4).

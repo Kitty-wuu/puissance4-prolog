@@ -1,0 +1,15 @@
+algo;profondeur;valeur;inferences
+minmax;1;7;5978
+minmax;2;-3;40218
+minmax;3;10;286768
+minmax;4;-3;2028981
+minmax;5;7;14423332
+minmax;6;0;101825041
+alphabeta;1;7;5433
+alphabeta;2;-3;14880
+alphabeta;3;10;50310
+alphabeta;4;-3;102945
+alphabeta;5;7;502407
+alphabeta;6;0;744729
+alphabeta;7;11;3923391
+alphabeta;8;-1;4293569
