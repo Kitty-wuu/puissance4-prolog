@@ -1,3 +1,5 @@
+% Lancement : swipl puissance4.pl experiences.pl
+
 % Preuve victoire : 6 requêtes (chacune joue une partie entière de l’IA contre elle-même).
 
 inferences(mm(simple,4),partout,I).      inferences(mm(simple,4),dernierPion,I).
