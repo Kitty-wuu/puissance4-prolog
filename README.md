@@ -58,7 +58,7 @@ swipl -g run_tests -t halt tests.pl
 
 `swipl puissance4.pl experiences.pl`, puis :
 
-- `inferences(Strategie, Methode, Inferences).` : nombre d'inférences (appels de prédicats) pour que la stratégie choisisse son premier coup sur le plateau vide, avec la méthode de victoire `partout` ou `dernierPion`. Exemple : `inferences(mm(simple,5), partout, I).`
+- `inferences(Strategie, Methode, Inferences).` : nombre d'inférences (appels de prédicats) d'une partie entière où la stratégie joue contre elle-même, avec la méthode de victoire `partout` ou `dernierPion` (graine aléatoire fixe). Exemple : `inferences(mm(simple,5), partout, I).`
 - `tournoi(S1, S2, N).` : N parties entre deux stratégies, chacune commence N/2 fois ; affiche les victoires de S1, les égalités et les victoires de S2. Graine aléatoire fixe : le même tournoi donne toujours le même résultat. Exemple : `tournoi(ab(tactique,4), ab(simple,4), 20).`
 
 Stratégies : `aleatoire`, `gagnante`, `mm(Heuristique,Profondeur)` (minmax), `ab(Heuristique,Profondeur)` (alphabeta), avec `Heuristique` = `simple` ou `tactique`.

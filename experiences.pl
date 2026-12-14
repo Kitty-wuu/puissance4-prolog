@@ -1,4 +1,4 @@
-% Experiences sur les IA : cout d'un coup (inferences) et tournois entre IA.
+% Experiences sur les IA : cout d'une partie (inferences) et tournois entre IA.
 % Lancement : swipl puissance4.pl experiences.pl
 %
 % Strategies : aleatoire, gagnante, mm(Heuristique,Profondeur) (minmax),
@@ -20,15 +20,16 @@ coupStrategie(ab(Heuristique,P),Plateau,Joueur,Colonne) :-
     retractall(profondeurAlphaBeta(_)), assertz(profondeurAlphaBeta(P)),
     meilleurCoup(alphabeta,Heuristique,Plateau,Joueur,Colonne).
 
-% --- 1. Cout d'un coup ---
-% Nombre d'inferences (appels de predicats, comptes par SWI-Prolog) pour que Strategie
-% choisisse son premier coup sur le plateau vide, avec la methode de victoire Methode.
+% --- 1. Cout d'une partie ---
+% Nombre d'inferences (appels de predicats, comptes par SWI-Prolog) d'une partie entiere
+% ou Strategie joue contre elle-meme, avec la methode de victoire Methode.
+% Graine aleatoire fixe : la meme mesure donne toujours le meme resultat.
 % Ce nombre ne depend pas de la vitesse de la machine.
 inferences(Strategie,Methode,Inferences) :-
     retractall(victoire(_)), assertz(victoire(Methode)),      % Choisit la methode de victoire.
-    plateauInitial(Plateau),
+    set_random(seed(42)),
     statistics(inferences,Avant),
-    with_output_to(string(_),coupStrategie(Strategie,Plateau,x,_)), % Sans affichage.
+    partie(Strategie,Strategie,_),                            % Une partie complete, sans affichage.
     statistics(inferences,Apres),
     Inferences is Apres-Avant,
     retractall(victoire(_)), assertz(victoire(dernierPion)).  % Remet la methode par defaut.

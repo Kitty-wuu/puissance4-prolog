@@ -4,7 +4,7 @@ Données brutes des diapositives, obtenues avec `puissance4.pl` et `experiences.
 
 | Fichier | Contenu | Requête |
 |---|---|---|
-| `cout_recherche.csv` | Inférences pour le premier coup sur plateau vide, selon la stratégie et la méthode de victoire | `inferences(Strategie,Methode,Inferences)` |
+| `cout_recherche.csv` | Inférences d'une partie entière (la stratégie contre elle-même), selon la stratégie et la méthode de victoire | `inferences(Strategie,Methode,Inferences)` |
 | `tournois.csv` | Victoires de S1, de S2 et égalités par duel (graine fixe dans `tournoi/3`) | `tournoi(S1,S2,N)` |
 
 Lancement : `swipl puissance4.pl experiences.pl`.
