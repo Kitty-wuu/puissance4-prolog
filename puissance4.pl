@@ -1,206 +1,265 @@
-% Puissance 4 - menu, joueur humain, IA aleatoire, IA avec coup gagnant,
-% IA minmax et IA alphabeta, chacune avec l'heuristique simple ou tactique.
-:- use_module(library(random)).                               % Charge random_member/2 pour les choix aleatoires.
-:- dynamic plateau/1.                                         % Autorise la modification dynamique du plateau courant.
-:- dynamic profondeurMinMax/1.                                % Profondeurs modifiables (utile pour les experiences).
+/** <module> Puissance 4
+
+Jeu de Puissance 4 avec menu, joueur humain, IA aleatoire, IA avec coup gagnant,
+IA minmax et IA alphabeta, chacune avec l'heuristique simple ou tactique.
+*/
+:- use_module(library(random)).
+:- dynamic plateau/1.
+:- dynamic profondeurMinMax/1.
 :- dynamic profondeurAlphaBeta/1.
-:- dynamic victoire/1.                                        % Methode de detection de victoire (modifiable).
-:- discontiguous choisirCoup/4.                               % Les clauses de choisirCoup/4 sont reparties dans le fichier.
-:- discontiguous heuristique/4.                               % Chaque heuristique est definie pres de ses predicats.
+:- dynamic victoire/1.
+:- discontiguous choisirCoup/4.
+:- discontiguous heuristique/4.
 
-% --- Plateau (6 lignes x 7 colonnes, du haut vers le bas) ---
-% - = case vide, x et o = pions des deux joueurs.
-% Le plateau est un terme p(C1,...,C42,DernierCoup) :
-%   - les 42 cases, rangees ligne par ligne : la case (Ligne,Colonne) est
-%     l'argument numero (Ligne-1)*7+Colonne, lu directement avec arg/3 ;
-%   - le 43e argument est la colonne du dernier coup joue (0 au debut).
-plateauInitial(Plateau) :- length(Cases,42),                  % Cree une liste de 42 cases.
-                           maplist(=(-),Cases),               % Remplit chaque case avec le symbole - (vide).
-                           append(Cases,[0],Arguments),       % Ajoute le dernier coup : 0 (aucun coup joue).
-                           Plateau =.. [p|Arguments].         % Transforme la liste en terme p(-,-,...,-,0).
-dernierCoup(Plateau,Colonne) :- arg(43,Plateau,Colonne).      % Colonne du dernier coup joue.
+%!  plateauInitial(-Plateau) is det.
+%
+%   Plateau vide de 6 lignes x 7 colonnes, sous la forme p(C1,...,C42,DernierCoup).
+%   Les 42 cases sont rangees ligne par ligne, du haut vers le bas, et valent
+%   - (vide), x ou o. Le 43e argument est la colonne du dernier coup joue (0 au depart).
+plateauInitial(Plateau) :- length(Cases,42),
+                           maplist(=(-),Cases),
+                           append(Cases,[0],Arguments),
+                           Plateau =.. [p|Arguments].
 
+%!  dernierCoup(+Plateau, -Colonne) is det.
+%
+%   Colonne du dernier coup joue sur Plateau.
+dernierCoup(Plateau,Colonne) :- arg(43,Plateau,Colonne).
+
+%!  case(+Plateau, ?NumLigne, ?Colonne, ?Contenu) is nondet.
+%
+%   Contenu de la case (NumLigne,Colonne), stockee dans l'argument (NumLigne-1)*7+Colonne.
 case(Plateau,NumLigne,Colonne,Contenu) :-
-    between(1,6,NumLigne),                                    % Verifie que NumLigne est entre 1 et 6.
-    between(1,7,Colonne),                                     % Verifie que Colonne est entre 1 et 7.
-    Indice is (NumLigne-1)*7+Colonne,                         % Calcule le numero de la case
-    arg(Indice,Plateau,Contenu).                              % et la lit directement dans le terme.
+    between(1,6,NumLigne),
+    between(1,7,Colonne),
+    Indice is (NumLigne-1)*7+Colonne,
+    arg(Indice,Plateau,Contenu).
 
-init :- plateauInitial(Plateau),                              % Construit un plateau initial vide.
-        retractall(plateau(_)),                               % Supprime l'ancien plateau eventuel en memoire.
-        assertz(plateau(Plateau)).                            % Enregistre le nouveau plateau courant.
+%!  init is det.
+%
+%   Remplace le plateau courant de la base par un plateau vide.
+init :- plateauInitial(Plateau),
+        retractall(plateau(_)),
+        assertz(plateau(Plateau)).
 
-% --- Affichage du plateau ---
+%!  afficher(+Plateau) is det.
+%
+%   Affiche Plateau ligne par ligne, avec les numeros de colonnes.
 afficher(Plateau) :-
-    writeln('  1 2 3 4 5 6 7'),                               % Affiche les numeros des 7 colonnes.
-    forall(between(1,6,NumLigne),                             % Pour chacune des 6 lignes :
-           ( write('| '),                                     % affiche la bordure gauche,
-             forall(case(Plateau,NumLigne,_,Case),            % chaque case de la ligne
-                    format('~w ',[Case])),                    % suivie d'un espace,
-             writeln('|') )),                                 % puis la bordure droite.
-    nl.                                                       % Saute une ligne apres le plateau.
+    writeln('  1 2 3 4 5 6 7'),
+    forall(between(1,6,NumLigne),
+           ( write('| '),
+             forall(case(Plateau,NumLigne,_,Case),
+                    format('~w ',[Case])),
+             writeln('|') )),
+    nl.
 
-% --- Regles de base des coups ---
-coupAutorise(Plateau,Colonne) :-                              % Un coup est autorise si la colonne existe (1 a 7)
-    between(1,7,Colonne),                                     % et si sa case du haut (ligne 1)
-    arg(Colonne,Plateau,-).                                   % est encore vide (-).
-changer(x,o).                                                 % Alterne du joueur x vers le joueur o.
-changer(o,x).                                                 % Alterne du joueur o vers le joueur x.
+%!  coupAutorise(+Plateau, ?Colonne) is nondet.
+%
+%   Vrai si Colonne est comprise entre 1 et 7 et que sa case du haut est vide.
+coupAutorise(Plateau,Colonne) :-
+    between(1,7,Colonne),
+    arg(Colonne,Plateau,-).
 
-% Remplacement fonctionnel : ne modifie pas la base de connaissances.
-remplacer(1,[_|Reste],Valeur,[Valeur|Reste]) :- !.            % Cas de base ; coupure verte (la clause 2 exige Position > 1).
+%!  changer(+Joueur, -Adversaire) is det.
+%
+%   Adversaire de Joueur.
+changer(x,o).
+changer(o,x).
+
+%!  remplacer(+Position, +Liste, +Valeur, -NouvelleListe) is det.
+%
+%   NouvelleListe est Liste dont l'element numero Position (a partir de 1) vaut Valeur.
+remplacer(1,[_|Reste],Valeur,[Valeur|Reste]) :- !.
 remplacer(Position,[Tete|Reste],Valeur,[Tete|NouveauReste]) :-
-    Position > 1,                                             % Continue tant que la position cible > 1.
-    PositionSuivante is Position-1,                           % Decremente l'indice de position restant.
-    remplacer(PositionSuivante,Reste,Valeur,NouveauReste).    % Remplace recursivement dans le reste de la liste.
+    Position > 1,
+    PositionSuivante is Position-1,
+    remplacer(PositionSuivante,Reste,Valeur,NouveauReste).
 
-% Joue un pion dans la case vide la plus basse de la colonne choisie.
+%!  jouerCoup(+Plateau, +Colonne, -NouveauPlateau, +Joueur) is semidet.
+%
+%   NouveauPlateau est Plateau avec un pion de Joueur dans la case vide la plus basse
+%   de Colonne, et Colonne comme dernier coup. Echoue si Colonne n'est pas jouable.
 jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur) :-
-    coupAutorise(Plateau,Colonne),                            % Verifie que la colonne choisie est jouable.
-    member(NumLigne,[6,5,4,3,2,1]),                           % Parcourt les lignes du bas vers le haut
-    case(Plateau,NumLigne,Colonne,-), !,                      % et s'arrete a la premiere case vide (la plus basse).
-    Indice is (NumLigne-1)*7+Colonne,                         % Numero de cette case dans le terme.
-    Plateau =.. [p|Arguments],                                % Liste des 42 cases + dernier coup.
-    remplacer(Indice,Arguments,Joueur,Arguments1),            % Place le pion du joueur dans cette case
-    remplacer(43,Arguments1,Colonne,Arguments2),              % et retient la colonne jouee.
-    NouveauPlateau =.. [p|Arguments2].                        % Reconstruit un nouveau terme (l'ancien est intact).
+    coupAutorise(Plateau,Colonne),
+    member(NumLigne,[6,5,4,3,2,1]),
+    case(Plateau,NumLigne,Colonne,-), !,
+    Indice is (NumLigne-1)*7+Colonne,
+    Plateau =.. [p|Arguments],
+    remplacer(Indice,Arguments,Joueur,Arguments1),
+    remplacer(43,Arguments1,Colonne,Arguments2),
+    NouveauPlateau =.. [p|Arguments2].
 
-% --- Detection de victoire et de fin de partie ---
-direction(0,1).                                               % Direction horizontale.
-direction(1,0).                                               % Direction verticale.
-direction(1,1).                                               % Diagonale descendante vers la droite.
-direction(1,-1).                                              % Diagonale descendante vers la gauche.
+%!  direction(?DeltaLigne, ?DeltaColonne) is nondet.
+%
+%   Les quatre directions d'alignement : horizontale, verticale et les deux diagonales.
+direction(0,1).
+direction(1,0).
+direction(1,1).
+direction(1,-1).
 
-% Deux versions de la detection de victoire, choisies par victoire/1 :
-%   partout     : premiere version, on cherche un alignement en partant de chaque pion ;
-%   dernierPion : version actuelle, on ne regarde qu'autour du dernier pion joue.
-% Les deux donnent le meme resultat ; seule la quantite de calcul change.
-victoire(dernierPion).                                        % Methode utilisee par defaut.
+%!  victoire(?Methode) is det.
+%
+%   Methode de detection de victoire utilisee par gagne/2 : partout ou dernierPion.
+victoire(dernierPion).
 
+%!  gagne(+Plateau, ?Joueur) is semidet.
+%
+%   Vrai si Joueur a aligne 4 pions sur Plateau, selon la methode de victoire/1.
 gagne(Plateau,Joueur) :-
-    victoire(Methode),                                        % Methode choisie,
-    gagne(Methode,Plateau,Joueur).                            % puis la version correspondante.
+    victoire(Methode),
+    gagne(Methode,Plateau,Joueur).
 
-% Premiere version : pour chaque pion du plateau et chaque direction,
-% on verifie si les 3 cases suivantes sont aussi au joueur.
+%!  gagne(+Methode, +Plateau, ?Joueur) is semidet.
+%
+%   Detection de victoire selon Methode :
+%   - partout : cherche un alignement de 4 a partir de chaque pion du plateau ;
+%   - dernierPion : cherche un alignement passant par le dernier pion joue.
+%   Les deux methodes donnent le meme resultat.
 gagne(partout,Plateau,Joueur) :-
-    member(Joueur,[x,o]),                                     % Teste pour x puis pour o.
-    case(Plateau,NumLigne,Colonne,Joueur),                    % Trouve une case contenant le pion du joueur.
-    direction(DeltaLigne,DeltaColonne),                       % Essaie une des quatre directions.
-    forall(between(1,3,Pas),                                  % Verifie les 3 cases suivantes dans cette direction :
+    member(Joueur,[x,o]),
+    case(Plateau,NumLigne,Colonne,Joueur),
+    direction(DeltaLigne,DeltaColonne),
+    forall(between(1,3,Pas),
            ( LigneSuivante is NumLigne+Pas*DeltaLigne,
              ColonneSuivante is Colonne+Pas*DeltaColonne,
              case(Plateau,LigneSuivante,ColonneSuivante,Joueur) )),
-    !.                                                        % Coupe des qu'un alignement de 4 est trouve.
-
-% Version actuelle : une partie s'arrete des qu'un joueur aligne 4 pions, un alignement
-% ne peut donc venir que du dernier pion joue. On ne regarde que les cases autour de lui.
+    !.
 gagne(dernierPion,Plateau,Joueur) :-
-    dernierCoup(Plateau,Colonne),                             % Colonne du dernier coup.
-    member(NumLigne,[1,2,3,4,5,6]),                           % Cherche du haut vers le bas
-    case(Plateau,NumLigne,Colonne,Pion), Pion \== (-), !,     % le pion le plus haut de la colonne (le dernier pose).
-    Joueur = Pion,                                            % Seul ce joueur peut avoir gagne.
-    direction(DeltaLigne,DeltaColonne),                       % Pour une des quatre directions,
-    pionsAlignes(Plateau,NumLigne,Colonne,DeltaLigne,DeltaColonne,Joueur,Avant), % compte ses pions d'un cote
+    dernierCoup(Plateau,Colonne),
+    member(NumLigne,[1,2,3,4,5,6]),
+    case(Plateau,NumLigne,Colonne,Pion), Pion \== (-), !,     % Pion le plus haut de la colonne : le dernier pose.
+    Joueur = Pion,
+    direction(DeltaLigne,DeltaColonne),
+    pionsAlignes(Plateau,NumLigne,Colonne,DeltaLigne,DeltaColonne,Joueur,Avant),
     MoinsDeltaLigne is -DeltaLigne, MoinsDeltaColonne is -DeltaColonne,
-    pionsAlignes(Plateau,NumLigne,Colonne,MoinsDeltaLigne,MoinsDeltaColonne,Joueur,Apres), % et de l'autre.
-    Avant+Apres >= 3, !.                                      % 3 pions en plus du dernier = 4 alignes.
+    pionsAlignes(Plateau,NumLigne,Colonne,MoinsDeltaLigne,MoinsDeltaColonne,Joueur,Apres),
+    Avant+Apres >= 3, !.
 
-% Nombre de pions de Joueur a la suite de la case (NumLigne,Colonne) dans une direction.
+%!  pionsAlignes(+Plateau, +NumLigne, +Colonne, +DeltaLigne, +DeltaColonne, +Joueur, -Nombre) is det.
+%
+%   Nombre de pions consecutifs de Joueur apres la case (NumLigne,Colonne)
+%   dans la direction (DeltaLigne,DeltaColonne).
 pionsAlignes(Plateau,NumLigne,Colonne,DeltaLigne,DeltaColonne,Joueur,Nombre) :-
     LigneSuivante is NumLigne+DeltaLigne,
     ColonneSuivante is Colonne+DeltaColonne,
-    ( case(Plateau,LigneSuivante,ColonneSuivante,Joueur) ->   % La case suivante est a Joueur :
+    ( case(Plateau,LigneSuivante,ColonneSuivante,Joueur) ->
         pionsAlignes(Plateau,LigneSuivante,ColonneSuivante,DeltaLigne,DeltaColonne,Joueur,Reste),
-        Nombre is Reste+1                                     % on la compte et on continue.
-    ; Nombre = 0 ).                                           % Sinon l'alignement s'arrete.
+        Nombre is Reste+1
+    ; Nombre = 0 ).
 
-% Priorite a la victoire sur l'egalite, y compris au dernier coup.
-gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant. % Si un joueur gagne, renvoie ce joueur.
-gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).      % Sinon, si aucune colonne n'est libre, egalite.
+%!  gameover(+Plateau, -Resultat) is semidet.
+%
+%   Resultat vaut le gagnant (x ou o), ou egalite si le plateau est plein.
+%   La victoire est prioritaire sur l'egalite. Echoue si la partie continue.
+gameover(Plateau,Resultat) :- gagne(Plateau,Gagnant), !, Resultat = Gagnant.
+gameover(Plateau,egalite) :- \+ coupAutorise(Plateau,_).
 
-% --- Heuristique simple : matrice de poids des cases (premiere version) ---
-% Le poids d'une case est le nombre d'alignements de 4 qui la traversent :
-% une case centrale participe a plus d'alignements qu'une case du bord.
-matricePoids([[3,4, 5, 7, 5,4,3],                             % Ligne 1 (haut du plateau).
-              [4,6, 8,10, 8,6,4],                             % Ligne 2.
-              [5,8,11,13,11,8,5],                             % Ligne 3.
-              [5,8,11,13,11,8,5],                             % Ligne 4.
-              [4,6, 8,10, 8,6,4],                             % Ligne 5.
-              [3,4, 5, 7, 5,4,3]]).                           % Ligne 6 (bas du plateau).
+%!  matricePoids(-Matrice) is det.
+%
+%   Poids de chaque case : nombre d'alignements de 4 qui la traversent.
+matricePoids([[3,4, 5, 7, 5,4,3],
+              [4,6, 8,10, 8,6,4],
+              [5,8,11,13,11,8,5],
+              [5,8,11,13,11,8,5],
+              [4,6, 8,10, 8,6,4],
+              [3,4, 5, 7, 5,4,3]]).
 
+%!  poids(+NumLigne, +Colonne, -Poids) is det.
+%
+%   Poids de la case (NumLigne,Colonne) dans matricePoids/1.
 poids(NumLigne,Colonne,Poids) :-
-    matricePoids(Matrice),                                    % Recupere la matrice des poids.
-    nth1(NumLigne,Matrice,Ligne),                             % Recupere la ligne NumLigne de la matrice.
-    nth1(Colonne,Ligne,Poids).                                % Recupere le poids de la case Colonne.
+    matricePoids(Matrice),
+    nth1(NumLigne,Matrice,Ligne),
+    nth1(Colonne,Ligne,Poids).
 
-% Somme des poids des cases occupees par Joueur.
+%!  scorePoids(+Plateau, +Joueur, -Score) is det.
+%
+%   Somme des poids des cases occupees par Joueur.
 scorePoids(Plateau,Joueur,Score) :-
-    findall(Poids,(case(Plateau,NumLigne,Colonne,Joueur),     % Parcourt les cases du joueur
-                   poids(NumLigne,Colonne,Poids)),ListePoids),% et collecte le poids de chacune.
-    sum_list(ListePoids,Score).                               % Additionne tous ces poids.
+    findall(Poids,(case(Plateau,NumLigne,Colonne,Joueur),
+                   poids(NumLigne,Colonne,Poids)),ListePoids),
+    sum_list(ListePoids,Score).
 
-% Heuristique simple : score de Joueur moins score de son adversaire (> 0 = avantage Joueur).
+%!  heuristique(+Nom, +Plateau, +Joueur, -Valeur) is det.
+%
+%   Valeur de Plateau pour Joueur selon l'heuristique Nom (simple ou tactique).
+%   Une valeur positive indique un avantage pour Joueur.
+%   - simple : difference des scorePoids/3 de Joueur et de son adversaire ;
+%   - tactique : somme des scores des 69 alignements de 4 cases du plateau.
 heuristique(simple,Plateau,Joueur,Valeur) :-
-    changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
-    scorePoids(Plateau,Joueur,ScoreJoueur),                   % Score des pions de Joueur.
-    scorePoids(Plateau,Adversaire,ScoreAdversaire),           % Score des pions de l'adversaire.
-    Valeur is ScoreJoueur-ScoreAdversaire.                    % Difference des deux scores.
+    changer(Joueur,Adversaire),
+    scorePoids(Plateau,Joueur,ScoreJoueur),
+    scorePoids(Plateau,Adversaire,ScoreAdversaire),
+    Valeur is ScoreJoueur-ScoreAdversaire.
 
-% --- Heuristique tactique : alignements et gravite (deuxieme version) ---
-% On regarde les 69 alignements de 4 cases possibles sur le plateau.
-% Un alignement compte s'il ne contient que les pions d'un seul joueur :
-% 1, 10 ou 100 points pour 1, 2 ou 3 pions (positif pour Joueur, negatif pour l'adversaire).
-% Les extremites suffisent pour verifier qu'un alignement tient dans le plateau.
+%!  alignementPossible(?L, ?C, ?DL, ?DC) is nondet.
+%
+%   Alignement de 4 cases contenu dans le plateau, partant de (L,C) dans la direction (DL,DC).
 alignementPossible(L,C,DL,DC) :-
-    between(1,6,L), between(1,7,C), direction(DL,DC),        % Case de depart et direction,
-    LF is L+3*DL, CF is C+3*DC,                               % case d'arrivee (3 pas plus loin)
-    between(1,6,LF), between(1,7,CF).                         % qui doit etre dans le plateau.
+    between(1,6,L), between(1,7,C), direction(DL,DC),
+    LF is L+3*DL, CF is C+3*DC,
+    between(1,6,LF), between(1,7,CF).
 
-% Liste des 4 cases de l'alignement.
+%!  contenuAlignement(+Plateau, +L, +C, +DL, +DC, -Contenu) is det.
+%
+%   Liste des 4 cases de l'alignement partant de (L,C) dans la direction (DL,DC).
 contenuAlignement(Plateau,L,C,DL,DC,Contenu) :-
     findall(Pion,
         (between(0,3,I), LI is L+I*DL, CI is C+I*DC,
          case(Plateau,LI,CI,Pion)), Contenu).
 
+%!  poidsAlignement(+NombrePions, -Poids) is det.
+%
+%   Poids d'un alignement contenant NombrePions pions d'un seul joueur.
 poidsAlignement(0,0).
 poidsAlignement(1,1).
 poidsAlignement(2,10).
 poidsAlignement(3,100).
-poidsAlignement(4,0).                                         % Les victoires sont traitees par evaluation/4.
+poidsAlignement(4,0).                                         % Victoire traitee par evaluation/4.
 
+%!  compterPions(+Contenu, +Joueur, -Nombre) is det.
+%
+%   Nombre de pions de Joueur dans la liste Contenu.
 compterPions(Contenu,Joueur,Nombre) :-
     findall(Joueur,member(Joueur,Contenu),Pions),
     length(Pions,Nombre).
 
-% Score d'un alignement pour Joueur : 0 s'il contient des pions des deux joueurs.
+%!  scoreAlignement(+Contenu, +Joueur, -Score) is det.
+%
+%   Score d'un alignement pour Joueur : positif s'il ne contient que des pions de Joueur,
+%   negatif s'il ne contient que des pions de l'adversaire, 0 s'il contient les deux.
 scoreAlignement(Contenu,Joueur,Score) :-
     changer(Joueur,Adversaire),
     compterPions(Contenu,Joueur,N1),
     compterPions(Contenu,Adversaire,N2),
-    ( N1 =:= 0 -> poidsAlignement(N2,Poids), Score is -Poids  % Seulement l'adversaire : negatif.
-    ; N2 =:= 0 -> poidsAlignement(N1,Score)                   % Seulement Joueur : positif.
-    ; Score = 0 ).                                            % Les deux : alignement bloque.
+    ( N1 =:= 0 -> poidsAlignement(N2,Poids), Score is -Poids
+    ; N2 =:= 0 -> poidsAlignement(N1,Score)
+    ; Score = 0 ).
 
-% Prise en compte de la gravite : une case vide est jouable si elle est en bas ou soutenue.
+%!  caseJouable(+Plateau, +L, +C) is semidet.
+%
+%   Vrai si la case (L,C) est vide et situee en bas du plateau ou au-dessus d'un pion.
 caseJouable(Plateau,L,C) :-
     case(Plateau,L,C,-),
     ( L =:= 6 -> true
     ; Dessous is L+1,
       case(Plateau,Dessous,C,Pion), Pion \== (-) ).
 
-% Une menace de 3 pions dont la case manquante n'est pas encore jouable vaut un quart.
+%!  scoreAlignementTactique(+Plateau, +L, +C, +DL, +DC, +Joueur, -Score) is det.
+%
+%   Score de l'alignement pour Joueur, divise par 4 pour une menace de 3 pions
+%   dont la case manquante n'est pas encore jouable.
 scoreAlignementTactique(Plateau,L,C,DL,DC,Joueur,Score) :-
     contenuAlignement(Plateau,L,C,DL,DC,Contenu),
     scoreAlignement(Contenu,Joueur,Base),
     ( abs(Base) =:= 100 ->
-        nth0(I,Contenu,-),                                    % Position de la case manquante.
+        nth0(I,Contenu,-),
         LV is L+I*DL, CV is C+I*DC,
         ( caseJouable(Plateau,LV,CV) -> Score = Base
         ; Score is Base // 4 )
     ; Score = Base ).
 
-% Heuristique tactique : somme des scores des 69 alignements (> 0 = avantage Joueur).
 heuristique(tactique,Plateau,Joueur,Valeur) :-
     findall(Score,
         (alignementPossible(L,C,DL,DC),
@@ -208,56 +267,72 @@ heuristique(tactique,Plateau,Joueur,Valeur) :-
         Scores),
     sum_list(Scores,Valeur).
 
-% Evaluation : 10000 si Joueur a gagne, -10000 s'il a perdu (l'heuristique simple vaut au plus
-% 276, la tactique 69 x 100 = 6900), 0 en cas d'egalite (plateau plein), sinon l'heuristique
-% choisie : Heuristique = simple ou tactique.
+%!  evaluation(+Heuristique, +Plateau, +Joueur, -Valeur) is det.
+%
+%   Valeur de Plateau pour Joueur : 10000 en cas de victoire, -10000 en cas de defaite,
+%   0 en cas d'egalite, sinon la valeur de l'heuristique. 10000 depasse la valeur
+%   maximale des heuristiques (276 pour simple, 6900 pour tactique).
 evaluation(Heuristique,Plateau,Joueur,Valeur) :-
-    changer(Joueur,Adversaire),                               % Determine l'adversaire de Joueur.
-    ( gagne(Plateau,Joueur) -> Valeur = 10000                 % Joueur a gagne : score enorme positif.
-    ; gagne(Plateau,Adversaire) -> Valeur = -10000            % Joueur a perdu : score enorme negatif.
-    ; \+ coupAutorise(Plateau,_) -> Valeur = 0                % Plateau plein sans gagnant : egalite.
-    ; heuristique(Heuristique,Plateau,Joueur,Valeur)          % Sinon : heuristique choisie.
+    changer(Joueur,Adversaire),
+    ( gagne(Plateau,Joueur) -> Valeur = 10000
+    ; gagne(Plateau,Adversaire) -> Valeur = -10000
+    ; \+ coupAutorise(Plateau,_) -> Valeur = 0
+    ; heuristique(Heuristique,Plateau,Joueur,Valeur)
     ).
 
-% --- Joueur humain : saisie protegee par throw/catch ---
-% lireEntier(N) : lit un entier au clavier, leve l'exception saisie_invalide sinon.
+%!  lireEntier(-N) is det.
+%
+%   Lit un entier au clavier. Termine le programme en fin d'entree.
+%
+%   @throws saisie_invalide si la saisie n'est pas un entier.
 lireEntier(N) :-
-    catch(read(N),_,throw(saisie_invalide)),                  % Erreur de syntaxe (ex: "4" sans point).
-    ( N == end_of_file -> halt                                % Entree fermee : on quitte le programme.
-    ; integer(N) -> true                                      % C'est bien un entier.
-    ; throw(saisie_invalide) ).                               % Sinon (atome, flottant...) : exception.
+    catch(read(N),_,throw(saisie_invalide)),
+    ( N == end_of_file -> halt
+    ; integer(N) -> true
+    ; throw(saisie_invalide) ).
 
+%!  choisirCoup(+Strategie, +Plateau, +Joueur, -Colonne) is det.
+%
+%   Colonne jouee par Joueur selon Strategie :
+%   - humain : saisie au clavier, redemandee tant qu'elle est invalide ;
+%   - ia_aleatoire : colonne jouable tiree au hasard ;
+%   - ia_gagnante : coup gagnant s'il existe, sinon coup aleatoire ;
+%   - ia_minmax_simple, ia_minmax_tactique, ia_alphabeta_simple, ia_alphabeta_tactique :
+%     meilleur coup selon meilleurCoup/5.
 choisirCoup(humain,Plateau,Joueur,Colonne) :-
     format('Joueur ~w - colonne (1-7, suivi d''un point, ex: 4.) : ',[Joueur]),
-    catch(lireEntier(Choix),saisie_invalide,Choix = 0),       % Saisie invalide : Choix = 0, colonne refusee.
-    ( coupAutorise(Plateau,Choix) -> Colonne = Choix          % Colonne libre : on la retient.
-    ; writeln('Colonne invalide ou pleine, recommencez.'),    % Sinon message
-      choisirCoup(humain,Plateau,Joueur,Colonne) ).           % et nouvelle saisie.
+    catch(lireEntier(Choix),saisie_invalide,Choix = 0),
+    ( coupAutorise(Plateau,Choix) -> Colonne = Choix
+    ; writeln('Colonne invalide ou pleine, recommencez.'),
+      choisirCoup(humain,Plateau,Joueur,Colonne) ).
 
-% --- IA simples ---
-% IA aleatoire : tire un coup au hasard parmi les colonnes disponibles.
 choisirCoup(ia_aleatoire,Plateau,_Joueur,Colonne) :-
-    findall(Coup,coupAutorise(Plateau,Coup),CoupsPossibles),  % Liste toutes les colonnes jouables.
-    random_member(Colonne,CoupsPossibles).                    % Choisit une colonne au hasard dans la liste.
+    findall(Coup,coupAutorise(Plateau,Coup),CoupsPossibles),
+    random_member(Colonne,CoupsPossibles).
 
-% IA gagnante : joue un coup gagnant s'il en existe un, sinon joue au hasard.
 choisirCoup(ia_gagnante,Plateau,Joueur,Colonne) :-
-    coupAutorise(Plateau,Colonne),                            % Essaie chaque colonne jouable :
-    jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),         % simule le coup,
-    gagne(NouveauPlateau,Joueur), !.                          % et le garde s'il fait gagner.
+    coupAutorise(Plateau,Colonne),
+    jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),
+    gagne(NouveauPlateau,Joueur), !.
 choisirCoup(ia_gagnante,Plateau,Joueur,Colonne) :-
-    choisirCoup(ia_aleatoire,Plateau,Joueur,Colonne).         % Sinon, delegue a l'IA aleatoire.
+    choisirCoup(ia_aleatoire,Plateau,Joueur,Colonne).
 
-% --- IA minmax et alphabeta ---
-profondeurMinMax(5).                                          % MinMax regarde 5 demi-coups devant lui.
-profondeurAlphaBeta(7).                                       % AlphaBeta coupe des branches : il peut regarder 7 demi-coups
-                                                              % pour un temps de calcul comparable.
+%!  profondeurMinMax(?Profondeur) is det.
+%
+%   Nombre de demi-coups explores par minmax.
+profondeurMinMax(5).
+
+%!  profondeurAlphaBeta(?Profondeur) is det.
+%
+%   Nombre de demi-coups explores par alphabeta.
+profondeurAlphaBeta(7).
+
+%!  profondeur(+Algo, -Profondeur) is det.
+%
+%   Profondeur d'exploration de l'algorithme Algo (minmax ou alphabeta).
 profondeur(minmax,Profondeur) :- profondeurMinMax(Profondeur).
 profondeur(alphabeta,Profondeur) :- profondeurAlphaBeta(Profondeur).
 
-% Ces IA choisissent leur coup de la meme facon : elles evaluent chaque coup possible
-% avec leur algorithme et leur heuristique, et jouent le meilleur (au hasard parmi les ex aequo).
-% Chaque algorithme existe avec les deux heuristiques, pour pouvoir les comparer.
 choisirCoup(ia_minmax_simple,Plateau,Joueur,Colonne) :-
     meilleurCoup(minmax,simple,Plateau,Joueur,Colonne).
 choisirCoup(ia_minmax_tactique,Plateau,Joueur,Colonne) :-
@@ -267,142 +342,167 @@ choisirCoup(ia_alphabeta_simple,Plateau,Joueur,Colonne) :-
 choisirCoup(ia_alphabeta_tactique,Plateau,Joueur,Colonne) :-
     meilleurCoup(alphabeta,tactique,Plateau,Joueur,Colonne).
 
+%!  meilleurCoup(+Algo, +Heuristique, +Plateau, +Joueur, -Colonne) is det.
+%
+%   Colonne de valeur maximale pour Joueur selon Algo et Heuristique, tiree au hasard
+%   parmi les coups ex aequo. Affiche la valeur du coup choisi.
 meilleurCoup(Algo,Heuristique,Plateau,Joueur,Colonne) :-
-    profondeur(Algo,Profondeur),                              % Nombre de demi-coups a explorer.
-    ProfondeurRestante is Profondeur-1,                       % Le coup de l'IA compte pour un demi-coup.
-    changer(Joueur,Adversaire),                               % Apres le coup de l'IA, l'adversaire joue.
-    findall(Valeur-Coup,                                      % Pour chaque coup possible de l'IA :
-            ( coupAutorise(Plateau,Coup),                     % genere une colonne jouable,
-              jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),  % simule le coup,
+    profondeur(Algo,Profondeur),
+    ProfondeurRestante is Profondeur-1,
+    changer(Joueur,Adversaire),
+    findall(Valeur-Coup,
+            ( coupAutorise(Plateau,Coup),
+              jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),
               valeur(Algo,Heuristique,NouveauPlateau,Joueur,Adversaire,
-                     ProfondeurRestante,Valeur) ),            % et evalue la suite de la partie.
+                     ProfondeurRestante,Valeur) ),
             CoupsEvalues),
-    max_member(Meilleure-_,CoupsEvalues),                     % Trouve la meilleure valeur.
+    max_member(Meilleure-_,CoupsEvalues),
     findall(Coup,member(Meilleure-Coup,CoupsEvalues),
-            MeilleursCoups),                                  % Garde les coups qui l'atteignent
-    random_member(Colonne,MeilleursCoups),                    % et en choisit un au hasard.
-    format('Score ~w du coup joue : ~w~n',[Algo,Meilleure]).  % Affiche le score du coup choisi.
+            MeilleursCoups),
+    random_member(Colonne,MeilleursCoups),
+    format('Score ~w du coup joue : ~w~n',[Algo,Meilleure]).
 
+%!  valeur(+Algo, +Heuristique, +Plateau, +Joueur, +Courant, +Profondeur, -Valeur) is det.
+%
+%   Valeur de Plateau pour Joueur calculee par minmax/6 ou alphabeta/8.
 valeur(minmax,Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur) :-
     minmax(Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur).
 valeur(alphabeta,Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur) :-
-    alphabeta(Heuristique,Plateau,Joueur,Courant,Profondeur,-1000000,1000000,Valeur). % Fenetre de depart : -infini a +infini.
+    alphabeta(Heuristique,Plateau,Joueur,Courant,Profondeur,-1000000,1000000,Valeur).
 
-% minmax(Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur) : Valeur de Plateau pour Joueur (l'IA),
-% sachant que Courant doit jouer et qu'il reste Profondeur demi-coups a explorer.
+%!  minmax(+Heuristique, +Plateau, +Joueur, +Courant, +Profondeur, -Valeur) is det.
+%
+%   Valeur minmax de Plateau pour Joueur, Courant ayant le trait et Profondeur
+%   demi-coups restant a explorer. Les positions finales sont ajustees par la profondeur
+%   restante pour favoriser les victoires rapides et les defaites tardives.
 minmax(Heuristique,Plateau,Joueur,_,Profondeur,Valeur) :-
-    gameover(Plateau,_), !,                                   % Partie finie (victoire, defaite, egalite) :
-    evaluation(Heuristique,Plateau,Joueur,Evaluation),        % evalue la position finale,
-    Valeur is Evaluation+sign(Evaluation)*Profondeur.         % gagner tot et perdre tard valent mieux.
-minmax(Heuristique,Plateau,Joueur,_,0,Valeur) :- !,           % Profondeur maximale atteinte :
-    evaluation(Heuristique,Plateau,Joueur,Valeur).            % evalue la position avec l'heuristique.
-minmax(Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur) :-
-    ProfondeurRestante is Profondeur-1,                       % Descend d'un demi-coup.
-    changer(Courant,Suivant),                                 % Determine qui jouera ensuite.
-    findall(ValeurCoup,                                       % Evalue chaque coup possible de Courant :
-            ( coupAutorise(Plateau,Coup),                     % genere une colonne jouable,
-              jouerCoup(Plateau,Coup,NouveauPlateau,Courant), % simule le coup,
-              minmax(Heuristique,NouveauPlateau,Joueur,Suivant,
-                     ProfondeurRestante,ValeurCoup) ),        % et evalue recursivement la suite.
-            Valeurs),
-    ( Courant == Joueur -> max_list(Valeurs,Valeur)           % Tour de l'IA : elle maximise.
-    ; min_list(Valeurs,Valeur)                                % Tour de l'adversaire : il minimise.
-    ).
-
-% alphabeta : meme resultat que minmax, mais on arrete d'explorer les coups d'un noeud
-% des qu'on sait qu'il ne pourra pas changer la decision prise plus haut.
-%   Alpha = meilleure valeur que l'IA (MAX) est deja sure d'obtenir.
-%   Beta  = meilleure valeur que l'adversaire (MIN) est deja sur d'obtenir.
-%   Si Alpha >= Beta, la suite des coups de ce noeud est inutile : on coupe.
-alphabeta(Heuristique,Plateau,Joueur,_,Profondeur,_,_,Valeur) :-
-    gameover(Plateau,_), !,                                   % Partie finie : meme calcul que minmax.
+    gameover(Plateau,_), !,
     evaluation(Heuristique,Plateau,Joueur,Evaluation),
     Valeur is Evaluation+sign(Evaluation)*Profondeur.
-alphabeta(Heuristique,Plateau,Joueur,_,0,_,_,Valeur) :- !,    % Profondeur maximale atteinte :
-    evaluation(Heuristique,Plateau,Joueur,Valeur).            % evaluation heuristique.
-alphabeta(Heuristique,Plateau,Joueur,Courant,Profondeur,Alpha,Beta,Valeur) :-
+minmax(Heuristique,Plateau,Joueur,_,0,Valeur) :- !,
+    evaluation(Heuristique,Plateau,Joueur,Valeur).
+minmax(Heuristique,Plateau,Joueur,Courant,Profondeur,Valeur) :-
     ProfondeurRestante is Profondeur-1,
-    findall(Coup,(member(Coup,[4,3,5,2,6,1,7]),               % Colonnes du centre d'abord : les bons coups
-                  coupAutorise(Plateau,Coup)),Coups),         % arrivent tot, donc les coupures aussi.
-    ( Courant == Joueur ->                                    % Noeud MAX (tour de l'IA) : part de -infini.
-        parcourirMax(Heuristique,Coups,Plateau,Joueur,ProfondeurRestante,Alpha,Beta,-1000000,Valeur)
-    ; parcourirMin(Heuristique,Coups,Plateau,Joueur,ProfondeurRestante,Alpha,Beta,1000000,Valeur) % Noeud MIN : part de +infini.
+    changer(Courant,Suivant),
+    findall(ValeurCoup,
+            ( coupAutorise(Plateau,Coup),
+              jouerCoup(Plateau,Coup,NouveauPlateau,Courant),
+              minmax(Heuristique,NouveauPlateau,Joueur,Suivant,
+                     ProfondeurRestante,ValeurCoup) ),
+            Valeurs),
+    ( Courant == Joueur -> max_list(Valeurs,Valeur)
+    ; min_list(Valeurs,Valeur)
     ).
 
-% Noeud MAX : l'IA (Joueur) joue et garde le maximum.
-% Coupure beta si Meilleure >= Beta : l'adversaire, plus haut, ne laissera jamais
-% la partie arriver ici, inutile de regarder les autres coups.
+%!  alphabeta(+Heuristique, +Plateau, +Joueur, +Courant, +Profondeur, +Alpha, +Beta, -Valeur) is det.
+%
+%   Meme valeur que minmax/6, avec elagage des branches qui ne peuvent pas modifier
+%   la decision. Alpha est la valeur minimale deja garantie a Joueur, Beta la valeur
+%   maximale deja garantie a l'adversaire.
+alphabeta(Heuristique,Plateau,Joueur,_,Profondeur,_,_,Valeur) :-
+    gameover(Plateau,_), !,
+    evaluation(Heuristique,Plateau,Joueur,Evaluation),
+    Valeur is Evaluation+sign(Evaluation)*Profondeur.
+alphabeta(Heuristique,Plateau,Joueur,_,0,_,_,Valeur) :- !,
+    evaluation(Heuristique,Plateau,Joueur,Valeur).
+alphabeta(Heuristique,Plateau,Joueur,Courant,Profondeur,Alpha,Beta,Valeur) :-
+    ProfondeurRestante is Profondeur-1,
+    findall(Coup,(member(Coup,[4,3,5,2,6,1,7]),               % Colonnes centrales d'abord pour anticiper les coupures.
+                  coupAutorise(Plateau,Coup)),Coups),
+    ( Courant == Joueur ->
+        parcourirMax(Heuristique,Coups,Plateau,Joueur,ProfondeurRestante,Alpha,Beta,-1000000,Valeur)
+    ; parcourirMin(Heuristique,Coups,Plateau,Joueur,ProfondeurRestante,Alpha,Beta,1000000,Valeur)
+    ).
+
+%!  parcourirMax(+Heuristique, +Coups, +Plateau, +Joueur, +Profondeur, +Alpha, +Beta, +Meilleure, -Valeur) is det.
+%
+%   Valeur d'un noeud MAX ou Joueur a le trait : maximum de Meilleure et des valeurs
+%   des Coups. Les coups restants sont ignores des que la valeur atteint Beta.
 parcourirMax(_,[],_,_,_,_,_,Meilleure,Meilleure).
 parcourirMax(Heuristique,[Coup|Reste],Plateau,Joueur,Profondeur,Alpha,Beta,Meilleure,Valeur) :-
     changer(Joueur,Adversaire),
-    jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),            % L'IA joue Coup,
-    alphabeta(Heuristique,NouveauPlateau,Joueur,Adversaire,Profondeur,Alpha,Beta,ValeurCoup), % puis c'est a l'adversaire.
+    jouerCoup(Plateau,Coup,NouveauPlateau,Joueur),
+    alphabeta(Heuristique,NouveauPlateau,Joueur,Adversaire,Profondeur,Alpha,Beta,ValeurCoup),
     NouvelleMeilleure is max(Meilleure,ValeurCoup),
-    ( NouvelleMeilleure >= Beta -> Valeur = NouvelleMeilleure % Coupure beta : on ignore les coups restants.
-    ; NouvelAlpha is max(Alpha,NouvelleMeilleure),            % Sinon on remonte Alpha et on continue.
+    ( NouvelleMeilleure >= Beta -> Valeur = NouvelleMeilleure
+    ; NouvelAlpha is max(Alpha,NouvelleMeilleure),
       parcourirMax(Heuristique,Reste,Plateau,Joueur,Profondeur,NouvelAlpha,Beta,NouvelleMeilleure,Valeur)
     ).
 
-% Noeud MIN : l'adversaire joue et garde le minimum.
-% Coupure alpha si Meilleure =< Alpha : l'IA, plus haut, a deja un coup au moins
-% aussi bon ailleurs, inutile de regarder les autres coups.
+%!  parcourirMin(+Heuristique, +Coups, +Plateau, +Joueur, +Profondeur, +Alpha, +Beta, +Meilleure, -Valeur) is det.
+%
+%   Valeur d'un noeud MIN ou l'adversaire de Joueur a le trait : minimum de Meilleure
+%   et des valeurs des Coups. Les coups restants sont ignores des que la valeur atteint Alpha.
 parcourirMin(_,[],_,_,_,_,_,Meilleure,Meilleure).
 parcourirMin(Heuristique,[Coup|Reste],Plateau,Joueur,Profondeur,Alpha,Beta,Meilleure,Valeur) :-
     changer(Joueur,Adversaire),
-    jouerCoup(Plateau,Coup,NouveauPlateau,Adversaire),        % L'adversaire joue Coup,
-    alphabeta(Heuristique,NouveauPlateau,Joueur,Joueur,Profondeur,Alpha,Beta,ValeurCoup), % puis c'est a l'IA.
+    jouerCoup(Plateau,Coup,NouveauPlateau,Adversaire),
+    alphabeta(Heuristique,NouveauPlateau,Joueur,Joueur,Profondeur,Alpha,Beta,ValeurCoup),
     NouvelleMeilleure is min(Meilleure,ValeurCoup),
-    ( NouvelleMeilleure =< Alpha -> Valeur = NouvelleMeilleure % Coupure alpha : on ignore les coups restants.
-    ; NouveauBeta is min(Beta,NouvelleMeilleure),             % Sinon on descend Beta et on continue.
+    ( NouvelleMeilleure =< Alpha -> Valeur = NouvelleMeilleure
+    ; NouveauBeta is min(Beta,NouvelleMeilleure),
       parcourirMin(Heuristique,Reste,Plateau,Joueur,Profondeur,Alpha,NouveauBeta,NouvelleMeilleure,Valeur)
     ).
 
-% --- Moteur de partie ---
-% Boucle de jeu : verifie la fin de partie puis alterne joueurs et strategies.
+%!  jouer(+Joueur, +StratCourante, +StratSuivante) is det.
+%
+%   Boucle de jeu sur le plateau courant : affiche le plateau, fait jouer Joueur
+%   selon StratCourante, puis passe la main a l'adversaire jusqu'a la fin de partie.
 jouer(Joueur,StratCourante,StratSuivante) :-
-    plateau(Plateau), afficher(Plateau),                      % Recupere et affiche le plateau courant.
-    ( gameover(Plateau,Resultat) ->                           % Teste si la partie est terminee.
-        format('Fin de partie : ~w~n',[Resultat])             % Affiche le gagnant (x/o) ou egalite.
-    ; choisirCoup(StratCourante,Plateau,Joueur,Colonne),      % Obtient le coup selon la strategie du joueur.
-      format('Joueur ~w : colonne ~w~n',[Joueur,Colonne]),     % Affiche la colonne jouee.
-      jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),       % Calcule le plateau resultant du coup.
-      retract(plateau(Plateau)),                              % Remplace l'ancien plateau
-      assertz(plateau(NouveauPlateau)),                       % par le nouveau dans la base.
-      changer(Joueur,Adversaire),                             % Passe a l'autre joueur (x <-> o).
-      jouer(Adversaire,StratSuivante,StratCourante)           % Continue en inversant l'ordre des strategies.
+    plateau(Plateau), afficher(Plateau),
+    ( gameover(Plateau,Resultat) ->
+        format('Fin de partie : ~w~n',[Resultat])
+    ; choisirCoup(StratCourante,Plateau,Joueur,Colonne),
+      format('Joueur ~w : colonne ~w~n',[Joueur,Colonne]),
+      jouerCoup(Plateau,Colonne,NouveauPlateau,Joueur),
+      retract(plateau(Plateau)),
+      assertz(plateau(NouveauPlateau)),
+      changer(Joueur,Adversaire),
+      jouer(Adversaire,StratSuivante,StratCourante)
     ).
 
-% --- Menu et lancement ---
-choixJoueur(1,humain).                                        % Option 1 du menu : joueur humain.
-choixJoueur(2,ia_aleatoire).                                  % Option 2 du menu : IA aleatoire.
-choixJoueur(3,ia_gagnante).                                   % Option 3 du menu : IA aleatoire avec coup gagnant.
-choixJoueur(4,ia_minmax_simple).                              % Options 4 a 7 : IA minmax et alphabeta,
-choixJoueur(5,ia_minmax_tactique).                            % chacune avec l'heuristique simple
-choixJoueur(6,ia_alphabeta_simple).                           % (matrice de poids) ou tactique
-choixJoueur(7,ia_alphabeta_tactique).                         % (alignements et gravite).
+%!  choixJoueur(?Numero, ?Strategie) is semidet.
+%
+%   Strategie associee au Numero du menu.
+choixJoueur(1,humain).
+choixJoueur(2,ia_aleatoire).
+choixJoueur(3,ia_gagnante).
+choixJoueur(4,ia_minmax_simple).
+choixJoueur(5,ia_minmax_tactique).
+choixJoueur(6,ia_alphabeta_simple).
+choixJoueur(7,ia_alphabeta_tactique).
 
+%!  demanderJoueur(+Joueur, -Strategie) is det.
+%
+%   Strategie de Joueur saisie au clavier, redemandee tant que le choix est invalide.
 demanderJoueur(Joueur,Strategie) :-
-    format('Joueur ~w (1 a 7, ex: 1.) : ',[Joueur]),          % Demande la strategie du joueur x ou o.
-    catch(lireEntier(Choix),saisie_invalide,Choix = 0),       % Saisie invalide : Choix = 0, hors menu.
-    ( choixJoueur(Choix,Strategie) -> true                    % Numero connu : on retient la strategie.
-    ; writeln('Choix invalide, recommencez.'),                % Sinon message
-      demanderJoueur(Joueur,Strategie) ).                     % et nouvelle saisie.
+    format('Joueur ~w (1 a 7, ex: 1.) : ',[Joueur]),
+    catch(lireEntier(Choix),saisie_invalide,Choix = 0),
+    ( choixJoueur(Choix,Strategie) -> true
+    ; writeln('Choix invalide, recommencez.'),
+      demanderJoueur(Joueur,Strategie) ).
 
+%!  go is det.
+%
+%   Affiche le menu, demande la strategie de chaque joueur et lance la partie.
 go :-
-    writeln('=== PUISSANCE 4 ==='),                           % Affiche le titre du menu.
+    writeln('=== PUISSANCE 4 ==='),
     writeln('1. Humain'),
     writeln('2. IA aleatoire'),
     writeln('3. IA aleatoire avec coup gagnant'),
     profondeurMinMax(ProfondeurMinMax),
     profondeurAlphaBeta(ProfondeurAlphaBeta),
-    format('4. IA minmax, heuristique simple (profondeur ~w)~n',[ProfondeurMinMax]),   % Affiche les vraies profondeurs.
+    format('4. IA minmax, heuristique simple (profondeur ~w)~n',[ProfondeurMinMax]),
     format('5. IA minmax, heuristique tactique (profondeur ~w)~n',[ProfondeurMinMax]),
     format('6. IA alphabeta, heuristique simple (profondeur ~w)~n',[ProfondeurAlphaBeta]),
     format('7. IA alphabeta, heuristique tactique (profondeur ~w)~n~n',[ProfondeurAlphaBeta]),
-    demanderJoueur(x,StratX),                                 % Demande le type du joueur x (qui commence).
-    demanderJoueur(o,StratO),                                 % Demande le type du joueur o.
-    go(StratX,StratO).                                        % Demarre la partie avec ces deux choix.
+    demanderJoueur(x,StratX),
+    demanderJoueur(o,StratO),
+    go(StratX,StratO).
 
+%!  go(+StratX, +StratO) is det.
+%
+%   Lance une partie sur un plateau vide, x commencant avec StratX et o jouant StratO.
 go(StratX,StratO) :-
-    init,                                                     % Initialise un plateau vide.
-    jouer(x,StratX,StratO).                                   % Lance la partie en commencant par le joueur x.
+    init,
+    jouer(x,StratX,StratO).

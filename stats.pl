@@ -1,4 +1,4 @@
-%   swipl -g "LACOMMANDE,halt" puissance4.pl experiences.pl ou lancemer terminal intéractif : swipl puissance4.pl experiences.pl
+%   swipl -g "LACOMMANDE,halt" puissance4.pl experiences.pl ou lancer le terminal interactif : swipl puissance4.pl experiences.pl
 
 % Preuve victoire : 6 requêtes (chacune joue une partie entière de l’IA contre elle-même).
 

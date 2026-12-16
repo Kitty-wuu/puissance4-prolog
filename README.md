@@ -40,7 +40,7 @@ Projet ALIA – 4IF, INSA Lyon.
 
 ## Utilisation
 
-Sur [SWISH](https://swish.swi-prolog.org/), copier `puissance4.pl` dans Program, puis exécuter `go.`. Pour une partie directe : `go(humain,ia_minmax).` ou `go(ia_aleatoire,ia_alphabeta).`
+Sur [SWISH](https://swish.swi-prolog.org/), copier `puissance4.pl` dans Program, puis exécuter `go.`. Pour une partie directe : `go(humain,ia_minmax_simple).` ou `go(ia_aleatoire,ia_alphabeta_tactique).`
 
 En local : `swipl -s puissance4.pl`, puis `go.`.
 
